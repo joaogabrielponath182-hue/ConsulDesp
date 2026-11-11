@@ -24,7 +24,12 @@ import {
   X,
   ArrowUpDown,
   Printer,
-  Phone
+  Phone,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  RefreshCw
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { plateMatchesSearch } from '../utils/plateMatcher';
@@ -248,6 +253,25 @@ const currencyFormatter = new Intl.NumberFormat('pt-BR', {
   currency: 'BRL'
 });
 
+// Helper to get formatted YYYY-MM-DD for today
+const getTodayStr = () => {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+// Helper to get formatted YYYY-MM-DD for N days ago
+const getDateNDaysAgoStr = (days: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() - days);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
 function Services({
   services,
   subCategories,
@@ -280,11 +304,49 @@ function Services({
     }
   }, [initialStatusFilter]);
 
-  // Progressive loading limit for high performance with thousands of records
-  const [displayLimit, setDisplayLimit] = useState(50);
+  // Pagination state (50 items per page for instant zero-lag DOM rendering)
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(50);
+
+  // Quick date presets
+  const handleSetToday = () => {
+    const today = getTodayStr();
+    setStartDate(today);
+    setEndDate(today);
+  };
+
+  const handleSetLast15Days = () => {
+    setStartDate(getDateNDaysAgoStr(15));
+    setEndDate(getTodayStr());
+  };
+
+  const handleSetCurrentMonth = () => {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    setStartDate(`${year}-${month}-01`);
+    setEndDate(getTodayStr());
+  };
+
+  const handleSetAllTime = () => {
+    setStartDate('');
+    setEndDate('');
+  };
+
+  const handleResetFilters = () => {
+    setSearch('');
+    setSelectedStatus('all');
+    setSelectedPaymentMethod('all');
+    setStartDate('');
+    setEndDate('');
+    setSelectedCategories(['all']);
+    setCurrentPage(1);
+  };
+
+  // Reset page to 1 whenever any filter or search changes
   React.useEffect(() => {
-    setDisplayLimit(50);
-  }, [search, selectedStatus, selectedPaymentMethod, startDate, endDate, selectedCategories, sortOrder]);
+    setCurrentPage(1);
+  }, [search, selectedStatus, selectedPaymentMethod, startDate, endDate, selectedCategories, sortOrder, pageSize]);
 
   // Editing State
   const [editingService, setEditingService] = useState<Service | null>(null);
@@ -996,8 +1058,12 @@ function Services({
 
     groupedServices.forEach(group => {
       // 1. Date Interval
-      if (startDate && group.date < startDate) return;
-      if (endDate && group.date > endDate) return;
+      // Se houver busca por texto/placa ativa, pesquisa em todo o histórico sem barrar datas antigas
+      const isSearching = Boolean(search && search.trim());
+      if (!isSearching) {
+        if (startDate && group.date < startDate) return;
+        if (endDate && group.date > endDate) return;
+      }
 
       // 2. Filter services within group by status, payment method, category
       let srvList = group.services;
@@ -1070,10 +1136,16 @@ function Services({
     });
   }, [groupedServices, search, selectedStatus, selectedPaymentMethod, startDate, endDate, selectedCategories, sortOrder, subCategories, viewMode]);
 
-  // Progressive list slice for high performance
-  const visibleGroupedServices = React.useMemo(() => {
-    return filteredGroupedServices.slice(0, displayLimit);
-  }, [filteredGroupedServices, displayLimit]);
+  // Pagination calculation
+  const totalItems = filteredGroupedServices.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const validCurrentPage = Math.min(Math.max(1, currentPage), totalPages);
+
+  // Paginated items slice (strictly limits DOM nodes to pageSize rows for instant performance)
+  const paginatedGroupedServices = React.useMemo(() => {
+    const start = (validCurrentPage - 1) * pageSize;
+    return filteredGroupedServices.slice(start, start + pageSize);
+  }, [filteredGroupedServices, validCurrentPage, pageSize]);
 
   const totalFilteredRevenues = React.useMemo(() => {
     return filteredGroupedServices.reduce((acc, curr) => {
@@ -1952,25 +2024,85 @@ function Services({
                 </div>
               </div>
 
-              {/* Reset Filters button if any filter is dirty */}
-              {(search || selectedStatus !== 'all' || selectedPaymentMethod !== 'all' || startDate || endDate || selectedCategories.length > 1 || !selectedCategories.includes('all')) && (
-                <div className="flex justify-end pt-1">
+              {/* Reset Filters, Date Presets, and Sub-summaries row inside filter box */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-800/50">
+                <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-350 select-none">
+                  {search && search.trim() ? (
+                    <span className="bg-emerald-950/60 text-emerald-300 border border-emerald-700/60 px-2.5 py-1 rounded-lg font-medium flex items-center gap-1.5 animate-fadeIn">
+                      <span className="size-1.5 rounded-full bg-emerald-400 animate-ping"></span>
+                      Pesquisa global em todo o histórico ({totalItems} encontrados)
+                    </span>
+                  ) : (
+                    <span className="bg-slate-900/80 text-slate-300 border border-slate-800 px-2.5 py-1 rounded-lg font-mono">
+                      {(!startDate && !endDate) ? '📅 Todo o Histórico Completo' : `📅 ${startDate ? formatDateBR(startDate, '/') : 'Início'} até ${endDate ? formatDateBR(endDate, '/') : 'Hoje'}`}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      setSearch('');
-                      setSelectedStatus('all');
-                      setSelectedPaymentMethod('all');
-                      setStartDate('');
-                      setEndDate('');
-                      setSelectedCategories(['all']);
-                    }}
-                    className="text-[10px] uppercase tracking-wider font-bold text-slate-400 hover:text-emerald-450 transition-colors flex items-center gap-1 cursor-pointer"
+                    onClick={handleSetToday}
+                    className={`text-[10px] uppercase tracking-wider font-bold px-2.5 py-1 rounded-lg border transition-colors cursor-pointer select-none ${
+                      startDate === getTodayStr() && endDate === getTodayStr()
+                        ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/60' 
+                        : 'bg-slate-900/60 text-slate-400 hover:text-slate-200 border-slate-800 hover:bg-slate-800/80'
+                    }`}
+                    title="Filtrar lançamentos de hoje"
                   >
+                    Hoje
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleSetLast15Days}
+                    className={`text-[10px] uppercase tracking-wider font-bold px-2.5 py-1 rounded-lg border transition-colors cursor-pointer select-none ${
+                      startDate === getDateNDaysAgoStr(15) && endDate === getTodayStr()
+                        ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/60' 
+                        : 'bg-slate-900/60 text-slate-400 hover:text-slate-200 border-slate-800 hover:bg-slate-800/80'
+                    }`}
+                    title="Filtrar pelos últimos 15 dias"
+                  >
+                    Últimos 15 Dias
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleSetCurrentMonth}
+                    className={`text-[10px] uppercase tracking-wider font-bold px-2.5 py-1 rounded-lg border transition-colors cursor-pointer select-none ${
+                      startDate === `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-01` && endDate === getTodayStr()
+                        ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/60'
+                        : 'bg-slate-900/60 text-slate-400 hover:text-slate-200 border-slate-800 hover:bg-slate-800/80'
+                    }`}
+                    title="Filtrar por este mês vigente"
+                  >
+                    Este Mês
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleSetAllTime}
+                    className={`text-[10px] uppercase tracking-wider font-bold px-2.5 py-1 rounded-lg border transition-colors cursor-pointer select-none ${
+                      !startDate && !endDate 
+                        ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/60' 
+                        : 'bg-slate-900/60 text-slate-400 hover:text-slate-200 border-slate-800 hover:bg-slate-800/80'
+                    }`}
+                    title="Visualizar todo o histórico sem filtro de data"
+                  >
+                    Todo Histórico
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="text-[10px] uppercase tracking-wider font-bold text-slate-400 hover:text-emerald-450 transition-colors flex items-center gap-1.5 cursor-pointer select-none bg-slate-900/60 hover:bg-slate-800/80 border border-slate-800 px-2.5 py-1 rounded-lg ml-1"
+                    title="Limpar todos os filtros e pesquisa"
+                  >
+                    <RefreshCw size={11} />
                     <span>Limpar Filtros</span>
                   </button>
                 </div>
-              )}
+              </div>
             </div>
 
             {/* List Row items */}
@@ -1982,9 +2114,84 @@ function Services({
               </div>
             ) : (
               <>
+                {/* Pagination Controls (Top) */}
+                {totalItems > 0 && (
+                  <div className="flex flex-col sm:flex-row items-center justify-between gap-3 select-none text-xs pb-3 pt-1">
+                    <div className="text-slate-400 font-medium text-center sm:text-left text-[11px]">
+                      Mostrando <strong className="text-white font-mono">{(validCurrentPage - 1) * pageSize + 1}</strong> a <strong className="text-white font-mono">{Math.min(validCurrentPage * pageSize, totalItems)}</strong> de <strong className="text-emerald-400 font-mono">{totalItems}</strong> serviços
+                      {totalPages > 1 && (
+                        <span className="text-slate-500 ml-1.5 font-mono text-[10px]">
+                          (Pág. {validCurrentPage} de {totalPages})
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-center gap-1.5">
+                      <div className="flex items-center gap-1.5 mr-2">
+                        <span className="text-[10px] text-slate-500 uppercase font-bold tracking-wider">Por pág:</span>
+                        <select
+                          value={pageSize}
+                          onChange={(e) => setPageSize(Number(e.target.value))}
+                          className="bg-[#0F1115] border border-slate-800 text-slate-300 text-xs rounded-lg px-2 py-1 font-mono focus:outline-none focus:border-emerald-500 cursor-pointer h-7"
+                        >
+                          <option value={25}>25</option>
+                          <option value={50}>50</option>
+                          <option value={100}>100</option>
+                        </select>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setCurrentPage(1)}
+                        disabled={validCurrentPage === 1}
+                        className="p-1.5 rounded-lg border border-slate-800 bg-[#0F1115] text-slate-300 hover:text-white hover:bg-slate-800 hover:border-slate-700 disabled:opacity-25 disabled:cursor-not-allowed transition-all cursor-pointer h-7 w-7 flex items-center justify-center"
+                        title="Primeira página"
+                      >
+                        <ChevronsLeft size={13} />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                        disabled={validCurrentPage === 1}
+                        className="px-2.5 py-1 rounded-lg border border-slate-800 bg-[#0F1115] text-slate-300 hover:text-white hover:bg-slate-800 hover:border-slate-700 disabled:opacity-25 disabled:cursor-not-allowed transition-all flex items-center gap-1 text-[11px] font-bold cursor-pointer h-7"
+                        title="Página anterior"
+                      >
+                        <ChevronLeft size={13} />
+                        <span className="hidden sm:inline">Anterior</span>
+                      </button>
+
+                      <span className="px-2.5 py-1 bg-slate-900 border border-slate-800 rounded-lg text-xs font-mono text-emerald-400 font-bold min-w-[54px] text-center h-7 flex items-center justify-center">
+                        {validCurrentPage} / {totalPages}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                        disabled={validCurrentPage === totalPages}
+                        className="px-2.5 py-1 rounded-lg border border-slate-800 bg-[#0F1115] text-slate-300 hover:text-white hover:bg-slate-800 hover:border-slate-700 disabled:opacity-25 disabled:cursor-not-allowed transition-all flex items-center gap-1 text-[11px] font-bold cursor-pointer h-7"
+                        title="Próxima página"
+                      >
+                        <span className="hidden sm:inline">Próxima</span>
+                        <ChevronRight size={13} />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setCurrentPage(totalPages)}
+                        disabled={validCurrentPage === totalPages}
+                        className="p-1.5 rounded-lg border border-slate-800 bg-[#0F1115] text-slate-300 hover:text-white hover:bg-slate-800 hover:border-slate-700 disabled:opacity-25 disabled:cursor-not-allowed transition-all cursor-pointer h-7 w-7 flex items-center justify-center"
+                        title="Última página"
+                      >
+                        <ChevronsRight size={13} />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 <div className="space-y-3.5 max-h-[640px] overflow-y-auto pr-1">
                 <AnimatePresence initial={false}>
-                  {visibleGroupedServices.map((group) => {
+                  {paginatedGroupedServices.map((group) => {
                     const isExpanded = !!expandedRows[group.id];
                     const isMulti = group.services.length > 1;
 
@@ -2389,25 +2596,58 @@ function Services({
                 </AnimatePresence>
               </div>
 
-              {filteredGroupedServices.length > displayLimit && (
-                <div className="pt-2 text-center flex flex-col sm:flex-row items-center justify-between gap-2.5 bg-[#0F1115] p-3 rounded-xl border border-slate-800 text-xs mt-3">
-                  <span className="text-slate-400 font-medium">
-                    Exibindo <strong className="text-white font-mono">{visibleGroupedServices.length}</strong> de <strong className="text-white font-mono">{filteredGroupedServices.length}</strong> lançamentos
-                  </span>
-                  <div className="flex items-center gap-2">
+              {/* Pagination Controls (Bottom) */}
+              {totalItems > 0 && (
+                <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-slate-800/70 mt-3 select-none text-xs">
+                  <div className="text-xs text-slate-400 font-medium text-center sm:text-left">
+                    Mostrando página <strong className="text-emerald-400 font-mono">{validCurrentPage}</strong> de <strong className="text-emerald-400 font-mono">{totalPages}</strong> ({totalItems} serviços no total).
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setDisplayLimit(prev => prev + 50)}
-                      className="px-3.5 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border border-emerald-500/30 rounded-lg font-bold cursor-pointer transition-all"
+                      onClick={() => setCurrentPage(1)}
+                      disabled={validCurrentPage === 1}
+                      className="p-1.5 rounded-lg border border-slate-800 bg-[#0F1115] text-slate-300 hover:text-white hover:bg-slate-800 hover:border-slate-700 disabled:opacity-25 disabled:cursor-not-allowed transition-all cursor-pointer h-7 w-7 flex items-center justify-center"
+                      title="Primeira página"
                     >
-                      + Carregar mais 50
+                      <ChevronsLeft size={13} />
                     </button>
+
                     <button
                       type="button"
-                      onClick={() => setDisplayLimit(filteredGroupedServices.length)}
-                      className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg font-medium cursor-pointer transition-all"
+                      onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                      disabled={validCurrentPage === 1}
+                      className="px-2.5 py-1 rounded-lg border border-slate-800 bg-[#0F1115] text-slate-300 hover:text-white hover:bg-slate-800 hover:border-slate-700 disabled:opacity-25 disabled:cursor-not-allowed transition-all flex items-center gap-1 text-[11px] font-bold cursor-pointer h-7"
+                      title="Página anterior"
                     >
-                      Carregar todos ({filteredGroupedServices.length})
+                      <ChevronLeft size={13} />
+                      <span>Anterior</span>
+                    </button>
+
+                    <span className="px-2.5 py-1 bg-slate-900 border border-slate-800 rounded-lg text-xs font-mono text-emerald-400 font-bold min-w-[54px] text-center h-7 flex items-center justify-center">
+                      {validCurrentPage} / {totalPages}
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                      disabled={validCurrentPage === totalPages}
+                      className="px-2.5 py-1 rounded-lg border border-slate-800 bg-[#0F1115] text-slate-300 hover:text-white hover:bg-slate-800 hover:border-slate-700 disabled:opacity-25 disabled:cursor-not-allowed transition-all flex items-center gap-1 text-[11px] font-bold cursor-pointer h-7"
+                      title="Próxima página"
+                    >
+                      <span>Próxima</span>
+                      <ChevronRight size={13} />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setCurrentPage(totalPages)}
+                      disabled={validCurrentPage === totalPages}
+                      className="p-1.5 rounded-lg border border-slate-800 bg-[#0F1115] text-slate-300 hover:text-white hover:bg-slate-800 hover:border-slate-700 disabled:opacity-25 disabled:cursor-not-allowed transition-all cursor-pointer h-7 w-7 flex items-center justify-center"
+                      title="Última página"
+                    >
+                      <ChevronsRight size={13} />
                     </button>
                   </div>
                 </div>

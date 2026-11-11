@@ -434,6 +434,12 @@ function Reports({ services, expenses, subCategories, clients, onRefreshCloud, i
   const [pageSize, setPageSize] = useState<number>(initialFilters.pageSize || 50);
 
   // Quick date presets
+  const handleSetToday = () => {
+    const today = getTodayStr();
+    setStartDate(today);
+    setEndDate(today);
+  };
+
   const handleSetLast15Days = () => {
     setStartDate(getDateNDaysAgoStr(15));
     setEndDate(getTodayStr());
@@ -1049,15 +1055,15 @@ function Reports({ services, expenses, subCategories, clients, onRefreshCloud, i
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={handleSetAllTime}
+                onClick={handleSetToday}
                 className={`text-[10px] uppercase tracking-wider font-bold px-2.5 py-1 rounded-lg border transition-colors cursor-pointer select-none ${
-                  !startDate && !endDate 
+                  startDate === getTodayStr() && endDate === getTodayStr()
                     ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/60' 
                     : 'bg-slate-900/60 text-slate-400 hover:text-slate-200 border-slate-800 hover:bg-slate-800/80'
                 }`}
-                title="Visualizar todo o histórico sem filtro de data"
+                title="Filtrar lançamentos de hoje"
               >
-                Todo Histórico
+                Hoje
               </button>
 
               <button
@@ -1076,10 +1082,27 @@ function Reports({ services, expenses, subCategories, clients, onRefreshCloud, i
               <button
                 type="button"
                 onClick={handleSetCurrentMonth}
-                className="text-[10px] uppercase tracking-wider font-bold px-2.5 py-1 rounded-lg border bg-slate-900/60 text-slate-400 hover:text-slate-200 border-slate-800 hover:bg-slate-800/80 transition-colors cursor-pointer select-none"
+                className={`text-[10px] uppercase tracking-wider font-bold px-2.5 py-1 rounded-lg border transition-colors cursor-pointer select-none ${
+                  startDate === `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-01` && endDate === getTodayStr()
+                    ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/60'
+                    : 'bg-slate-900/60 text-slate-400 hover:text-slate-200 border-slate-800 hover:bg-slate-800/80'
+                }`}
                 title="Filtrar por este mês vigente"
               >
                 Este Mês
+              </button>
+
+              <button
+                type="button"
+                onClick={handleSetAllTime}
+                className={`text-[10px] uppercase tracking-wider font-bold px-2.5 py-1 rounded-lg border transition-colors cursor-pointer select-none ${
+                  !startDate && !endDate 
+                    ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/60' 
+                    : 'bg-slate-900/60 text-slate-400 hover:text-slate-200 border-slate-800 hover:bg-slate-800/80'
+                }`}
+                title="Visualizar todo o histórico sem filtro de data"
+              >
+                Todo Histórico
               </button>
 
               <button
