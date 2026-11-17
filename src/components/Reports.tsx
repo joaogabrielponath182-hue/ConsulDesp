@@ -620,12 +620,8 @@ function Reports({ services, expenses, subCategories, clients, onRefreshCloud, i
       .filter((s): s is Service => s !== null)
       .filter(s => {
         // 1. Date Interval
-        // Se houver busca por texto/placa ativa, pesquisa em todo o histórico sem barrar datas antigas
-        const isSearching = Boolean(search && search.trim());
-        if (!isSearching) {
-          if (startDate && s.date < startDate) return false;
-          if (endDate && s.date > endDate) return false;
-        }
+        if (startDate && s.date < startDate) return false;
+        if (endDate && s.date > endDate) return false;
 
         // 2. Text search (Matches strictly: PLACA, DESCRIÇÃO or NOME)
         if (search && search.trim()) {
@@ -651,7 +647,7 @@ function Reports({ services, expenses, subCategories, clients, onRefreshCloud, i
 
         return true;
       });
-  }, [services, startDate, endDate, search, selectedSubCategories, paymentMethod, selectedOperator]);
+  }, [services, startDate, endDate, search, selectedSubCategories, paymentMethod, selectedOperator, subCategories]);
 
   // Filter expenses based on active states
   const filteredExpenses = useMemo(() => {
@@ -678,7 +674,7 @@ function Reports({ services, expenses, subCategories, clients, onRefreshCloud, i
               items: matchingItems,
               value: matchingItems.reduce((sum, item) => sum + item.value, 0)
             };
-          } else if (hasDescMatch) {
+          } else if (hasDescMatch || plateMatchesSearch(e.plate, trimmed)) {
             return e;
           } else {
             return null;
@@ -689,12 +685,8 @@ function Reports({ services, expenses, subCategories, clients, onRefreshCloud, i
       .filter((e): e is Expense => e !== null)
       .filter(e => {
         // 1. Date Interval
-        // Se houver busca por texto/placa ativa, pesquisa em todo o histórico sem barrar datas antigas
-        const isSearching = Boolean(search && search.trim());
-        if (!isSearching) {
-          if (startDate && e.date < startDate) return false;
-          if (endDate && e.date > endDate) return false;
-        }
+        if (startDate && e.date < startDate) return false;
+        if (endDate && e.date > endDate) return false;
 
         // 2. Text Search (Matches strictly: PLACA or DESCRIÇÃO)
         if (search && search.trim()) {
@@ -727,7 +719,7 @@ function Reports({ services, expenses, subCategories, clients, onRefreshCloud, i
 
         return true;
       });
-  }, [expenses, startDate, endDate, search, selectedExpenseCategories, paymentMethod, selectedOperator]);
+  }, [expenses, startDate, endDate, search, selectedExpenseCategories, paymentMethod, selectedOperator, subCategories]);
 
   // Compile chronologically sorted unified transaction ledger
   const ledgerItems = useMemo(() => {
@@ -1040,14 +1032,16 @@ function Reports({ services, expenses, subCategories, clients, onRefreshCloud, i
               <span className="bg-emerald-950/40 text-emerald-400 border border-emerald-900/40 px-2.5 py-1 rounded-lg">Pago: {formatCurrency(totalPaidRevenues)}</span>
               <span className="bg-amber-950/40 text-amber-400 border border-amber-900/40 px-2.5 py-1 rounded-lg">Pendente: {formatCurrency(totalPendingRevenues)}</span>
               
-              {search && search.trim() ? (
+              <span className="bg-slate-900/80 text-slate-300 border border-slate-800 px-2.5 py-1 rounded-lg font-mono">
+                {(!startDate && !endDate) ? '📅 Todo o Histórico Completo' : `📅 ${startDate ? formatDateBR(startDate, '/') : 'Início'} até ${endDate ? formatDateBR(endDate, '/') : 'Hoje'}`}
+              </span>
+
+              {search && search.trim() && (
                 <span className="bg-emerald-950/60 text-emerald-300 border border-emerald-700/60 px-2.5 py-1 rounded-lg font-medium flex items-center gap-1.5 animate-fadeIn">
                   <span className="size-1.5 rounded-full bg-emerald-400 animate-ping"></span>
-                  Pesquisa global em todo o histórico ({totalItems} encontrados)
-                </span>
-              ) : (
-                <span className="bg-slate-900/80 text-slate-300 border border-slate-800 px-2.5 py-1 rounded-lg font-mono">
-                  {(!startDate && !endDate) ? '📅 Todo o Histórico Completo' : `📅 ${startDate ? formatDateBR(startDate, '/') : 'Início'} até ${endDate ? formatDateBR(endDate, '/') : 'Hoje'}`}
+                  {(startDate || endDate)
+                    ? `Busca no período e filtros ativos (${totalItems} encontrados)`
+                    : `Pesquisa em todo o histórico e filtros ativos (${totalItems} encontrados)`}
                 </span>
               )}
             </div>
@@ -1128,7 +1122,9 @@ function Reports({ services, expenses, subCategories, clients, onRefreshCloud, i
               </h4>
               {search && search.trim() && (
                 <span className="text-[10px] text-emerald-400 bg-emerald-950/40 border border-emerald-900/50 px-2 py-0.5 rounded font-medium select-none">
-                  Pesquisando em todo o histórico ({totalItems} itens)
+                  {(startDate || endDate)
+                    ? `Filtrando no período selecionado (${totalItems} itens)`
+                    : `Pesquisando em todo o histórico (${totalItems} itens)`}
                 </span>
               )}
             </div>
