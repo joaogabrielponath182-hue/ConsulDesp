@@ -23,7 +23,8 @@ import {
   Search,
   ChevronDown,
   ChevronUp,
-  Award
+  Award,
+  Coins
 } from 'lucide-react';
 import { motion } from 'motion/react';
 
@@ -349,6 +350,9 @@ function Dashboard({
     });
     return sum;
   }, [expensesThisMonth, subCategoryGroupMap]);
+
+  // Sobra do mês selecionado (Lucro Livre - Gastos Pessoais)
+  const sobraThisMonth = lucroLivreTotalThisMonth - personalExpensesSumThisMonth;
 
   // Filter and sum OUTROS revenues and expenses for this month
   const outrosRevenuesSumThisMonth = React.useMemo(() => {
@@ -1830,8 +1834,8 @@ function Dashboard({
         </div>
       </div>
 
-      {/* Main KPI Widget Grid - Row 3: Quadros de Tipos (Serviços / Pessoais / Outros) */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
+      {/* Main KPI Widget Grid - Row 3: Quadros de Tipos (Serviços / Pessoais / Sobra / Outros) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5 items-stretch">
         {/* Quadro 1: Lucro Livre (Categoria SERVIÇOS) */}
         <div className="bg-[#161B22] border border-slate-800 rounded-2xl p-6 shadow-sm relative overflow-hidden flex flex-col justify-between group">
           <div className="absolute top-0 left-0 w-1.5 h-full bg-indigo-500"></div>
@@ -1936,7 +1940,65 @@ function Dashboard({
           </div>
         </div>
 
-        {/* Quadro 3: Outros (Categoria OUTROS) */}
+        {/* Quadro 3: Sobra (Lucro Livre - Gastos Pessoais) */}
+        <div className="bg-[#161B22] border border-slate-800 rounded-2xl p-6 shadow-sm relative overflow-hidden flex flex-col justify-between group">
+          <div className="absolute top-0 left-0 w-1.5 h-full bg-teal-500"></div>
+          <div>
+            <div className="flex justify-between items-start">
+              <div>
+                <p className="text-slate-400 text-xs font-semibold uppercase tracking-wider">
+                  Sobra
+                </p>
+                <span className="text-[10px] text-teal-400 font-bold uppercase tracking-wider block mt-0.5">
+                  Lucro Livre - Gastos Pessoais
+                </span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-teal-500/10 text-teal-400 shrink-0">
+                <Coins size={18} />
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2.5 mt-4">
+              {/* Lucro Livre Base */}
+              <div className="bg-[#0F1115] p-2.5 rounded-xl border border-slate-850">
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-[10px] font-bold text-indigo-400 uppercase tracking-wider">Lucro Livre (Serviços)</span>
+                  <span className="text-[9px] text-slate-500 font-mono">+</span>
+                </div>
+                <span className={`text-xs font-semibold block font-mono ${lucroLivreTotalThisMonth >= 0 ? 'text-slate-200' : 'text-rose-400'}`}>
+                  {formatCurrency(lucroLivreTotalThisMonth)}
+                </span>
+              </div>
+
+              {/* Gastos Pessoais Base */}
+              <div className="bg-[#0F1115] p-2.5 rounded-xl border border-slate-850">
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-[10px] font-bold text-violet-400 uppercase tracking-wider">Gastos Pessoais</span>
+                  <span className="text-[9px] text-slate-500 font-mono">-</span>
+                </div>
+                <span className="text-xs font-semibold text-slate-200 block font-mono">
+                  {formatCurrency(personalExpensesSumThisMonth)}
+                </span>
+              </div>
+            </div>
+
+            {/* Total Row */}
+            <div className="flex justify-between items-center text-sm text-slate-350 border-t border-slate-800/80 pt-2.5 mt-3 gap-2">
+              <span className="font-bold text-slate-300 text-xs uppercase tracking-wider">SOBRA FINAL:</span>
+              <span className={`font-bold text-xs font-mono ${sobraThisMonth >= 0 ? 'text-teal-400' : 'text-rose-400'}`}>
+                {formatCurrency(sobraThisMonth)}
+              </span>
+            </div>
+          </div>
+          <div className="mt-4 text-[10px] text-slate-500 border-t border-slate-800/80 pt-2.5 flex items-center justify-between gap-2">
+            <span>Saldo líquido após gastos pessoais</span>
+            <span className={`font-mono font-bold ${sobraThisMonth >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+              {sobraThisMonth >= 0 ? 'Saldo Positivo' : 'Déficit'}
+            </span>
+          </div>
+        </div>
+
+        {/* Quadro 4: Outros (Categoria OUTROS) */}
         <div className="bg-[#161B22] border border-slate-800 rounded-2xl p-6 shadow-sm relative overflow-hidden flex flex-col justify-between group">
           <div className="absolute top-0 left-0 w-1.5 h-full bg-amber-500"></div>
           <div>
