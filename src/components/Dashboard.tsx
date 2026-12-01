@@ -518,6 +518,7 @@ function Dashboard({
     let honorarios = { count: 0, total: 0, bielCount: 0, dinhoCount: 0 };
     let honorariosRevenda = { count: 0, total: 0 };
     let placas = { count: 0, total: 0 };
+    let placasPedidas = { count: 0, total: 0 };
     let retCrlve = { count: 0, total: 0, bielCount: 0, dinhoCount: 0 };
     let atpv = { count: 0, total: 0 };
 
@@ -560,21 +561,38 @@ function Dashboard({
       }
     });
 
-    // Gasto com TERMOS no mês selecionado
+    // Gasto com TERMOS e PLACAS PEDIDAS (SAÍDAS) no mês selecionado
     let termosGasto = 0;
     expensesThisMonth.forEach(exp => {
+      const cat = (exp.category || '').trim().toUpperCase();
+      const normalizedCat = cat.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      const isCatPlaca = normalizedCat === "PLACA" || normalizedCat === "PLACAS" || normalizedCat.startsWith("PLACA");
+
+      if (isCatPlaca) {
+        if (exp.items && exp.items.length > 0) {
+          exp.items.forEach(item => {
+            placasPedidas.count++;
+            placasPedidas.total += Number(item.value) || 0;
+          });
+        } else {
+          placasPedidas.count++;
+          placasPedidas.total += Number(exp.value) || 0;
+        }
+      }
+
       if (exp.items && exp.items.length > 0) {
         exp.items.forEach(item => {
           const name = (item.name || '').trim().toUpperCase();
           const normalized = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
           if (normalized === "TERMOS" || normalized === "TERMO" || normalized.startsWith("TERMO")) {
             termosGasto += Number(item.value) || 0;
+          } else if (!isCatPlaca && (normalized === "PLACA" || normalized === "PLACAS" || normalized.startsWith("PLACA"))) {
+            placasPedidas.count++;
+            placasPedidas.total += Number(item.value) || 0;
           }
         });
       } else {
-        const cat = (exp.category || '').trim().toUpperCase();
-        const normalized = cat.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-        if (normalized === "TERMOS" || normalized === "TERMO" || normalized.startsWith("TERMO")) {
+        if (normalizedCat === "TERMOS" || normalizedCat === "TERMO" || normalizedCat.startsWith("TERMO")) {
           termosGasto += Number(exp.value) || 0;
         }
       }
@@ -598,6 +616,7 @@ function Dashboard({
       },
       honorariosRevenda: { ...honorariosRevenda, avg: calcAvg(honorariosRevenda) },
       placas: { ...placas, avg: calcAvg(placas) },
+      placasPedidas: { ...placasPedidas, avg: calcAvg(placasPedidas) },
       retCrlve: { ...retCrlve, avg: calcAvg(retCrlve) },
       atpv: { 
         ...atpv, 
@@ -1187,6 +1206,17 @@ function Dashboard({
                 </div>
                 <span className="font-mono text-xs font-extrabold text-amber-400">
                   {subcategoryStats.placas.count}
+                </span>
+              </div>
+              <div className="flex justify-between items-center text-xs text-slate-300 pb-2 border-b border-slate-800/60">
+                <div>
+                  <span className="font-bold text-slate-300 uppercase text-[10px] block">Placas Pedidas</span>
+                  <span className="text-[10px] text-slate-400 font-mono block mt-0.5">
+                    Média: <span className="text-slate-200 font-semibold">{formatCurrency(subcategoryStats.placasPedidas.avg)}</span>
+                  </span>
+                </div>
+                <span className="font-mono text-xs font-extrabold text-rose-400">
+                  {subcategoryStats.placasPedidas.count}
                 </span>
               </div>
               <div className="flex justify-between items-center text-xs text-slate-300 pb-2 border-b border-slate-800/60">
