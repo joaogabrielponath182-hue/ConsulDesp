@@ -307,6 +307,10 @@ function ReportsComparative({ services, expenses, subCategories, currentSession 
     let placasTotal = 0;
     let placasPedidas = 0;
     let placasPedidasTotal = 0;
+    let vistorias = 0;
+    let vistoriasTotal = 0;
+    let vistoriasPedidas = 0;
+    let vistoriasPedidasTotal = 0;
     let retCrlve = 0;
     let retCrlveTotal = 0;
     let atpv = 0;
@@ -328,6 +332,9 @@ function ReportsComparative({ services, expenses, subCategories, currentSession 
           } else if (normalized === "PLACA" || normalized === "PLACAS" || normalized.startsWith("PLACA")) {
             placas++;
             placasTotal += val;
+          } else if (normalized === "VISTORIA" || normalized === "VISTORIAS" || normalized.startsWith("VISTORIA")) {
+            vistorias++;
+            vistoriasTotal += val;
           } else if (normalized.includes("CRLV")) {
             retCrlve++;
             retCrlveTotal += val;
@@ -339,11 +346,12 @@ function ReportsComparative({ services, expenses, subCategories, currentSession 
       }
     });
 
-    // Placas Pedidas (SAÍDAS - categoria PLACA)
+    // Placas Pedidas e Vistoria Pedidas (SAÍDAS - categorias PLACA e VISTORIA)
     filteredExpenses.forEach(exp => {
       const cat = (exp.category || '').trim().toUpperCase();
       const normalizedCat = cat.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
       const isCatPlaca = normalizedCat === "PLACA" || normalizedCat === "PLACAS" || normalizedCat.startsWith("PLACA");
+      const isCatVistoria = normalizedCat === "VISTORIA" || normalizedCat === "VISTORIAS" || normalizedCat.startsWith("VISTORIA");
 
       if (isCatPlaca) {
         if (exp.items && exp.items.length > 0) {
@@ -355,13 +363,30 @@ function ReportsComparative({ services, expenses, subCategories, currentSession 
           placasPedidas++;
           placasPedidasTotal += Number(exp.value) || 0;
         }
-      } else if (exp.items && exp.items.length > 0) {
+      }
+
+      if (isCatVistoria) {
+        if (exp.items && exp.items.length > 0) {
+          exp.items.forEach(item => {
+            vistoriasPedidas++;
+            vistoriasPedidasTotal += Number(item.value) || 0;
+          });
+        } else {
+          vistoriasPedidas++;
+          vistoriasPedidasTotal += Number(exp.value) || 0;
+        }
+      }
+
+      if (exp.items && exp.items.length > 0) {
         exp.items.forEach(item => {
           const name = (item.name || '').trim().toUpperCase();
           const normalized = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-          if (normalized === "PLACA" || normalized === "PLACAS" || normalized.startsWith("PLACA")) {
+          if (!isCatPlaca && (normalized === "PLACA" || normalized === "PLACAS" || normalized.startsWith("PLACA"))) {
             placasPedidas++;
             placasPedidasTotal += Number(item.value) || 0;
+          } else if (!isCatVistoria && (normalized === "VISTORIA" || normalized === "VISTORIAS" || normalized.startsWith("VISTORIA"))) {
+            vistoriasPedidas++;
+            vistoriasPedidasTotal += Number(item.value) || 0;
           }
         });
       }
@@ -372,6 +397,8 @@ function ReportsComparative({ services, expenses, subCategories, currentSession 
       honorariosRevenda: honorariosRevenda > 0 ? honorariosRevendaTotal / honorariosRevenda : 0,
       placas: placas > 0 ? placasTotal / placas : 0,
       placasPedidas: placasPedidas > 0 ? placasPedidasTotal / placasPedidas : 0,
+      vistorias: vistorias > 0 ? vistoriasTotal / vistorias : 0,
+      vistoriasPedidas: vistoriasPedidas > 0 ? vistoriasPedidasTotal / vistoriasPedidas : 0,
       retCrlve: retCrlve > 0 ? retCrlveTotal / retCrlve : 0,
       atpv: atpv > 0 ? (atpvTotal - atpv * 10) / atpv : 0
     };
@@ -561,7 +588,7 @@ function ReportsComparative({ services, expenses, subCategories, currentSession 
       cashRevenues,
       pixExpenses,
       cashExpenses,
-      quantitatives: { honorarios, honorariosRevenda, placas, placasPedidas, retCrlve, atpv },
+      quantitatives: { honorarios, honorariosRevenda, placas, placasPedidas, vistorias, vistoriasPedidas, retCrlve, atpv },
       quantitativeAverages,
       comissaoGeral: {
         rateLabel: periodCommissionRateLabel,
@@ -844,7 +871,7 @@ function ReportsComparative({ services, expenses, subCategories, currentSession 
 
     // Quantitative metrics text
     summaryText += `\n\n**Análise Quantitativa**: `;
-    summaryText += `No período de ${formatDateLabel(startDateA)} até ${formatDateLabel(endDateA)} (${labelMonthA}), registramos o lançamento de ${metricsA.quantitatives.honorarios} Honorários (contra ${metricsB.quantitatives.honorarios} em ${labelMonthB}), ${metricsA.quantitatives.placas} Placas (contra ${metricsB.quantitatives.placas}), ${metricsA.quantitatives.placasPedidas} Placas Pedidas (contra ${metricsB.quantitatives.placasPedidas}), ${metricsA.quantitatives.honorariosRevenda} Honorários de Revenda (contra ${metricsB.quantitatives.honorariosRevenda}), ${metricsA.quantitatives.retCrlve} Retiradas de CRLV-E (contra ${metricsB.quantitatives.retCrlve}) e ${metricsA.quantitatives.atpv} ATPV-E (contra ${metricsB.quantitatives.atpv} em ${labelMonthB}). `;
+    summaryText += `No período de ${formatDateLabel(startDateA)} até ${formatDateLabel(endDateA)} (${labelMonthA}), registramos o lançamento de ${metricsA.quantitatives.honorarios} Honorários (contra ${metricsB.quantitatives.honorarios} em ${labelMonthB}), ${metricsA.quantitatives.placas} Placas (contra ${metricsB.quantitatives.placas}), ${metricsA.quantitatives.placasPedidas} Placas Pedidas (contra ${metricsB.quantitatives.placasPedidas}), ${metricsA.quantitatives.vistorias} Vistorias (contra ${metricsB.quantitatives.vistorias}), ${metricsA.quantitatives.vistoriasPedidas} Vistorias Pedidas (contra ${metricsB.quantitatives.vistoriasPedidas}), ${metricsA.quantitatives.honorariosRevenda} Honorários de Revenda (contra ${metricsB.quantitatives.honorariosRevenda}), ${metricsA.quantitatives.retCrlve} Retiradas de CRLV-E (contra ${metricsB.quantitatives.retCrlve}) e ${metricsA.quantitatives.atpv} ATPV-E (contra ${metricsB.quantitatives.atpv} em ${labelMonthB}). `;
 
     // Payment methods
     const pixVar = getVariance(metricsA.pixRevenues, metricsB.pixRevenues);
@@ -1719,12 +1746,14 @@ function ReportsComparative({ services, expenses, subCategories, currentSession 
           <h2 className="text-sm font-bold text-white uppercase tracking-wider">Quantitativos de Serviços Realizados</h2>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
           {[
             { label: 'Honorários', key: 'honorarios', color: 'text-emerald-400', bg: 'bg-emerald-500/10' },
             { label: 'Hon. Revenda', key: 'honorariosRevenda', color: 'text-teal-400', bg: 'bg-teal-500/10' },
             { label: 'Placas', key: 'placas', color: 'text-amber-400', bg: 'bg-amber-500/10' },
             { label: 'Placas Pedidas', key: 'placasPedidas', color: 'text-rose-400', bg: 'bg-rose-500/10' },
+            { label: 'Vistoria', key: 'vistorias', color: 'text-sky-400', bg: 'bg-sky-500/10' },
+            { label: 'Vistoria Pedidas', key: 'vistoriasPedidas', color: 'text-rose-400', bg: 'bg-rose-500/10' },
             { label: 'CRLV-E', key: 'retCrlve', color: 'text-blue-400', bg: 'bg-blue-500/10' },
             { label: 'ATPV-E', key: 'atpv', color: 'text-indigo-400', bg: 'bg-indigo-500/10' }
           ].map(item => {

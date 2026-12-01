@@ -519,6 +519,8 @@ function Dashboard({
     let honorariosRevenda = { count: 0, total: 0 };
     let placas = { count: 0, total: 0 };
     let placasPedidas = { count: 0, total: 0 };
+    let vistorias = { count: 0, total: 0 };
+    let vistoriasPedidas = { count: 0, total: 0 };
     let retCrlve = { count: 0, total: 0, bielCount: 0, dinhoCount: 0 };
     let atpv = { count: 0, total: 0 };
 
@@ -545,6 +547,9 @@ function Dashboard({
           } else if (normalized === "PLACA" || normalized === "PLACAS" || normalized.startsWith("PLACA")) {
             placas.count++;
             placas.total += val;
+          } else if (normalized === "VISTORIA" || normalized === "VISTORIAS" || normalized.startsWith("VISTORIA")) {
+            vistorias.count++;
+            vistorias.total += val;
           } else if (normalized.includes("CRLV")) {
             retCrlve.count++;
             retCrlve.total += val;
@@ -561,12 +566,13 @@ function Dashboard({
       }
     });
 
-    // Gasto com TERMOS e PLACAS PEDIDAS (SAÍDAS) no mês selecionado
+    // Gasto com TERMOS, PLACAS PEDIDAS e VISTORIA PEDIDAS (SAÍDAS) no mês selecionado
     let termosGasto = 0;
     expensesThisMonth.forEach(exp => {
       const cat = (exp.category || '').trim().toUpperCase();
       const normalizedCat = cat.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
       const isCatPlaca = normalizedCat === "PLACA" || normalizedCat === "PLACAS" || normalizedCat.startsWith("PLACA");
+      const isCatVistoria = normalizedCat === "VISTORIA" || normalizedCat === "VISTORIAS" || normalizedCat.startsWith("VISTORIA");
 
       if (isCatPlaca) {
         if (exp.items && exp.items.length > 0) {
@@ -580,6 +586,18 @@ function Dashboard({
         }
       }
 
+      if (isCatVistoria) {
+        if (exp.items && exp.items.length > 0) {
+          exp.items.forEach(item => {
+            vistoriasPedidas.count++;
+            vistoriasPedidas.total += Number(item.value) || 0;
+          });
+        } else {
+          vistoriasPedidas.count++;
+          vistoriasPedidas.total += Number(exp.value) || 0;
+        }
+      }
+
       if (exp.items && exp.items.length > 0) {
         exp.items.forEach(item => {
           const name = (item.name || '').trim().toUpperCase();
@@ -589,6 +607,9 @@ function Dashboard({
           } else if (!isCatPlaca && (normalized === "PLACA" || normalized === "PLACAS" || normalized.startsWith("PLACA"))) {
             placasPedidas.count++;
             placasPedidas.total += Number(item.value) || 0;
+          } else if (!isCatVistoria && (normalized === "VISTORIA" || normalized === "VISTORIAS" || normalized.startsWith("VISTORIA"))) {
+            vistoriasPedidas.count++;
+            vistoriasPedidas.total += Number(item.value) || 0;
           }
         });
       } else {
@@ -617,6 +638,8 @@ function Dashboard({
       honorariosRevenda: { ...honorariosRevenda, avg: calcAvg(honorariosRevenda) },
       placas: { ...placas, avg: calcAvg(placas) },
       placasPedidas: { ...placasPedidas, avg: calcAvg(placasPedidas) },
+      vistorias: { ...vistorias, avg: calcAvg(vistorias) },
+      vistoriasPedidas: { ...vistoriasPedidas, avg: calcAvg(vistoriasPedidas) },
       retCrlve: { ...retCrlve, avg: calcAvg(retCrlve) },
       atpv: { 
         ...atpv, 
@@ -1217,6 +1240,28 @@ function Dashboard({
                 </div>
                 <span className="font-mono text-xs font-extrabold text-rose-400">
                   {subcategoryStats.placasPedidas.count}
+                </span>
+              </div>
+              <div className="flex justify-between items-center text-xs text-slate-300 pb-2 border-b border-slate-800/60">
+                <div>
+                  <span className="font-bold text-slate-300 uppercase text-[10px] block">Vistoria</span>
+                  <span className="text-[10px] text-slate-400 font-mono block mt-0.5">
+                    Média: <span className="text-slate-200 font-semibold">{formatCurrency(subcategoryStats.vistorias.avg)}</span>
+                  </span>
+                </div>
+                <span className="font-mono text-xs font-extrabold text-sky-400">
+                  {subcategoryStats.vistorias.count}
+                </span>
+              </div>
+              <div className="flex justify-between items-center text-xs text-slate-300 pb-2 border-b border-slate-800/60">
+                <div>
+                  <span className="font-bold text-slate-300 uppercase text-[10px] block">Vistoria Pedidas</span>
+                  <span className="text-[10px] text-slate-400 font-mono block mt-0.5">
+                    Média: <span className="text-slate-200 font-semibold">{formatCurrency(subcategoryStats.vistoriasPedidas.avg)}</span>
+                  </span>
+                </div>
+                <span className="font-mono text-xs font-extrabold text-rose-400">
+                  {subcategoryStats.vistoriasPedidas.count}
                 </span>
               </div>
               <div className="flex justify-between items-center text-xs text-slate-300 pb-2 border-b border-slate-800/60">
