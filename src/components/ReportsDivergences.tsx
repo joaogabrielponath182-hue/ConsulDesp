@@ -125,11 +125,11 @@ const getDateNDaysAgoStr = (days: number) => {
   return `${year}-${month}-${day}`;
 };
 
-const daysBetween = (d1: string, d2: string): number => {
+const dateDiffDays = (d1: string, d2: string): number => {
   const t1 = new Date(`${d1.substring(0, 10)}T12:00:00Z`).getTime();
   const t2 = new Date(`${d2.substring(0, 10)}T12:00:00Z`).getTime();
-  if (isNaN(t1) || isNaN(t2)) return Number.MAX_SAFE_INTEGER;
-  return Math.abs(t1 - t2);
+  if (isNaN(t1) || isNaN(t2)) return 99999;
+  return Math.round(Math.abs(t1 - t2) / 86400000);
 };
 
 export default function ReportsDivergences({
@@ -217,27 +217,31 @@ export default function ReportsDivergences({
     };
   }, [subCategories, services, expenses]);
 
-  // 2. Compute all divergences across the database by matching (canonicalCategory, plateKey) 1-to-1
+  // 2. Compute all divergences across the database by matching (canonicalCategory, plateKey)
+  // using 3-pass reconciliation:
+  //   Pass 1: 1-to-1 exact value within nearby dates (<= 15 days)
+  //   Pass 2: Multi-entry sum match (e.g. 455 + 240 = 695) within nearby dates (<= 12 days, spread <= 10 days)
+  //   Pass 3: 1-to-1 closest-date match (<= 15 days) for categories with markup (e.g. PLACA 280 vs 222.22)
   const allDivergences = useMemo(() => {
     if (coincidentCanonicals.length === 0) return [] as DivergenceRecord[];
     const coincidentSet = new Set(coincidentCanonicals);
 
-    // Build pool of Saída tokens indexed by `${canonicalCategory}::${plateKey}`
     interface ExpenseToken {
       id: string;
       date: string;
+      value: number;
       used: boolean;
     }
     const expensePool = new Map<string, ExpenseToken[]>();
 
-    const addExpenseToken = (canonicalCat: string, plateRaw: string, date: string, tokenId: string) => {
+    const addExpenseToken = (canonicalCat: string, plateRaw: string, date: string, value: number, tokenId: string) => {
       if (!coincidentSet.has(canonicalCat)) return;
       if (isPlateEmptyOrNinfo(plateRaw)) return;
       const plateKey = getCanonicalPlateKey(plateRaw);
       if (!plateKey) return;
       const key = `${canonicalCat}::${plateKey}`;
       const arr = expensePool.get(key);
-      const token: ExpenseToken = { id: tokenId, date: date || '', used: false };
+      const token: ExpenseToken = { id: tokenId, date: date || '', value: Number(value) || 0, used: false };
       if (arr) {
         arr.push(token);
       } else {
@@ -251,16 +255,16 @@ export default function ReportsDivergences({
         exp.items.forEach((it, idx) => {
           const itemCatCanon = it.name ? canonicalizeCategory(normalizeCat(it.name)) : expCatCanon;
           const itemPlate = it.plate || exp.plate || '';
-          addExpenseToken(itemCatCanon, itemPlate, exp.date, `${exp.id}-${idx}`);
+          addExpenseToken(itemCatCanon, itemPlate, exp.date, it.value, `${exp.id}-${idx}`);
         });
       } else {
         if (!isPlateEmptyOrNinfo(exp.plate)) {
-          addExpenseToken(expCatCanon, exp.plate || '', exp.date, exp.id);
+          addExpenseToken(expCatCanon, exp.plate || '', exp.date, exp.value, exp.id);
         } else {
           // Fallback: check if user typed a plate inside the expense description
           const descPlates = extractPlatesFromText(exp.description);
           descPlates.forEach((p, idx) => {
-            addExpenseToken(expCatCanon, p, exp.date, `${exp.id}-desc-${idx}`);
+            addExpenseToken(expCatCanon, p, exp.date, exp.value, `${exp.id}-desc-${idx}`);
           });
         }
       }
@@ -303,42 +307,163 @@ export default function ReportsDivergences({
       });
     });
 
-    // Sort chronologically before 1-to-1 matching
-    candidateEntries.sort((a, b) => a.date.localeCompare(b.date));
-
     const unmatched: DivergenceRecord[] = [];
+    const entriesByGroup = new Map<string, DivergenceRecord[]>();
 
     candidateEntries.forEach(entry => {
       if (!entry.plateKey) {
-        // Without a plate, it cannot match a plate-based Saída
         unmatched.push(entry);
         return;
       }
-
       const key = `${entry.canonicalCategory}::${entry.plateKey}`;
-      const tokens = expensePool.get(key);
+      const list = entriesByGroup.get(key);
+      if (list) {
+        list.push(entry);
+      } else {
+        entriesByGroup.set(key, [entry]);
+      }
+    });
 
+    const VALUE_TOLERANCE = 0.10;
+
+    entriesByGroup.forEach((groupEntries, key) => {
+      const tokens = expensePool.get(key);
       if (!tokens || tokens.length === 0) {
-        unmatched.push(entry);
+        unmatched.push(...groupEntries);
         return;
       }
 
-      // Find the unused Saída token closest in date to the Entrada
-      let bestIdx = -1;
-      let bestDiff = Number.MAX_SAFE_INTEGER;
-      for (let i = 0; i < tokens.length; i++) {
-        if (tokens[i].used) continue;
-        const diff = daysBetween(entry.date, tokens[i].date);
-        if (diff < bestDiff) {
-          bestDiff = diff;
-          bestIdx = i;
+      const entryMatched = new Array<boolean>(groupEntries.length).fill(false);
+
+      // PASS 1: 1-to-1 exact value match within 15 days, prioritized by closest date
+      const exactPairs: Array<{ eIdx: number; xIdx: number; diff: number; afterPenalty: number }> = [];
+      for (let eIdx = 0; eIdx < groupEntries.length; eIdx++) {
+        for (let xIdx = 0; xIdx < tokens.length; xIdx++) {
+          const diff = dateDiffDays(groupEntries[eIdx].date, tokens[xIdx].date);
+          if (diff <= 15 && Math.abs(groupEntries[eIdx].value - tokens[xIdx].value) <= VALUE_TOLERANCE) {
+            exactPairs.push({
+              eIdx,
+              xIdx,
+              diff,
+              afterPenalty: tokens[xIdx].date >= groupEntries[eIdx].date ? 0 : 1
+            });
+          }
+        }
+      }
+      exactPairs.sort((a, b) => a.diff - b.diff || a.afterPenalty - b.afterPenalty);
+
+      for (const pair of exactPairs) {
+        if (!entryMatched[pair.eIdx] && !tokens[pair.xIdx].used) {
+          entryMatched[pair.eIdx] = true;
+          tokens[pair.xIdx].used = true;
         }
       }
 
-      if (bestIdx !== -1) {
-        tokens[bestIdx].used = true;
-      } else {
-        unmatched.push(entry);
+      // PASS 2: Multi-entry sum match (e.g. TAXA DETRAN 455 + 240 = 695) within nearby dates
+      for (let xIdx = 0; xIdx < tokens.length; xIdx++) {
+        const expToken = tokens[xIdx];
+        if (expToken.used || expToken.value <= 0) continue;
+
+        // Gather unused entries within 12 days of this Saída
+        const nearIndices: number[] = [];
+        for (let eIdx = 0; eIdx < groupEntries.length; eIdx++) {
+          if (entryMatched[eIdx]) continue;
+          if (groupEntries[eIdx].value <= 0) continue;
+          if (dateDiffDays(groupEntries[eIdx].date, expToken.date) <= 12) {
+            nearIndices.push(eIdx);
+          }
+        }
+
+        if (nearIndices.length < 2) continue;
+
+        // Prioritize entries closest in date to the Saída (limit to 18 for fast DFS)
+        nearIndices.sort((a, b) =>
+          dateDiffDays(groupEntries[a].date, expToken.date) - dateDiffDays(groupEntries[b].date, expToken.date)
+        );
+        const searchPool = nearIndices.slice(0, 18);
+
+        let bestSubset: number[] | null = null;
+        let bestScore = Number.MAX_SAFE_INTEGER;
+        const currentSubset: number[] = [];
+
+        const dfs = (pos: number, currentSum: number) => {
+          if (currentSum > expToken.value + VALUE_TOLERANCE) return;
+
+          if (currentSubset.length >= 2 && Math.abs(currentSum - expToken.value) <= VALUE_TOLERANCE) {
+            let minDate = groupEntries[currentSubset[0]].date;
+            let maxDate = groupEntries[currentSubset[0]].date;
+            let sumDiff = 0;
+            const serviceIds = new Set<string>();
+
+            for (const idx of currentSubset) {
+              const ent = groupEntries[idx];
+              if (ent.date < minDate) minDate = ent.date;
+              if (ent.date > maxDate) maxDate = ent.date;
+              sumDiff += dateDiffDays(ent.date, expToken.date);
+              serviceIds.add(ent.serviceId);
+            }
+
+            const spreadDays = dateDiffDays(minDate, maxDate);
+            if (spreadDays <= 10) {
+              const score = sumDiff * 10 + spreadDays * 5 + (serviceIds.size - 1) * 3 + currentSubset.length;
+              if (score < bestScore) {
+                bestScore = score;
+                bestSubset = [...currentSubset];
+              }
+            }
+            return;
+          }
+
+          if (pos >= searchPool.length) return;
+
+          for (let i = pos; i < searchPool.length; i++) {
+            const idx = searchPool[i];
+            currentSubset.push(idx);
+            dfs(i + 1, currentSum + groupEntries[idx].value);
+            currentSubset.pop();
+          }
+        };
+
+        dfs(0, 0);
+
+        if (bestSubset) {
+          expToken.used = true;
+          for (const idx of bestSubset) {
+            entryMatched[idx] = true;
+          }
+        }
+      }
+
+      // PASS 3: Closest-date 1-to-1 match within 15 days for markup services (e.g. PLACA, VISTORIA)
+      const approxPairs: Array<{ eIdx: number; xIdx: number; diff: number; afterPenalty: number }> = [];
+      for (let eIdx = 0; eIdx < groupEntries.length; eIdx++) {
+        if (entryMatched[eIdx]) continue;
+        for (let xIdx = 0; xIdx < tokens.length; xIdx++) {
+          if (tokens[xIdx].used) continue;
+          const diff = dateDiffDays(groupEntries[eIdx].date, tokens[xIdx].date);
+          if (diff <= 15) {
+            approxPairs.push({
+              eIdx,
+              xIdx,
+              diff,
+              afterPenalty: tokens[xIdx].date >= groupEntries[eIdx].date ? 0 : 1
+            });
+          }
+        }
+      }
+      approxPairs.sort((a, b) => a.diff - b.diff || a.afterPenalty - b.afterPenalty);
+
+      for (const pair of approxPairs) {
+        if (!entryMatched[pair.eIdx] && !tokens[pair.xIdx].used) {
+          entryMatched[pair.eIdx] = true;
+          tokens[pair.xIdx].used = true;
+        }
+      }
+
+      for (let eIdx = 0; eIdx < groupEntries.length; eIdx++) {
+        if (!entryMatched[eIdx]) {
+          unmatched.push(groupEntries[eIdx]);
+        }
       }
     });
 
