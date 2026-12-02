@@ -59,6 +59,38 @@ const formatCurrency = (val: number) => currencyFormatter.format(val);
 const normalizeCat = (name?: string | null): string =>
   (name || '').trim().toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
+const normalizeForExclusion = (name?: string | null): string =>
+  normalizeCat(name)
+    .replace(/[^A-Z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const EXCLUDED_DIVERGENCE_CATEGORIES = new Set<string>([
+  'ERRO CAIXA',
+  'ERRO DE CAIXA',
+  'ANTT',
+  'BX COMUNICADO DE VENDA',
+  'BAIXA COMUNICADO DE VENDA',
+  'CANCELAMENTO ATPV E',
+  'CANCELAMENTO ATPVE',
+  'CANCELAMENTO ATPV',
+  'CONSULTA VEICULAR',
+  'DEPOSITO',
+  'DEPOSITOS',
+  'SERVICOS DE TERCEIROS',
+  'SERVICO DE TERCEIROS',
+  'SERVICOS DE TERCEIRO',
+  'SERVICO DE TERCEIRO',
+  'SUPORTE DE PLACAS',
+  'SUPORTE DE PLACA'
+]);
+
+const isExcludedDivergenceCategory = (name?: string | null): boolean => {
+  const cleaned = normalizeForExclusion(name);
+  if (!cleaned) return false;
+  return EXCLUDED_DIVERGENCE_CATEGORIES.has(cleaned);
+};
+
 const getCanonicalPlateKey = (plate?: string | null): string => {
   const variants = getPlateVariants(plate);
   if (variants.length === 0) return '';
@@ -174,7 +206,7 @@ export default function ReportsDivergences({
 
     const coincident = new Set<string>();
     canonReceita.forEach(c => {
-      if (canonGasto.has(c)) {
+      if (canonGasto.has(c) && !isExcludedDivergenceCategory(c)) {
         coincident.add(c);
       }
     });
@@ -710,9 +742,14 @@ export default function ReportsDivergences({
         <div className="p-4 sm:px-6 border-b border-slate-800 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
           <div className="flex items-center gap-2">
             <Tag size={16} className="text-rose-400" />
-            <h2 className="text-sm font-bold text-white uppercase tracking-wider">
-              Entradas Recebidas Sem Saída Correspondente
-            </h2>
+            <div>
+              <h2 className="text-sm font-bold text-white uppercase tracking-wider">
+                Entradas Recebidas Sem Saída Correspondente
+              </h2>
+              <p className="text-[10px] text-slate-400">
+                Cruzamento por placa e subcategoria independente da forma de pagamento (Entrada em Dinheiro cruza normalmente com Saída em PIX e vice-versa).
+              </p>
+            </div>
           </div>
           <span className="text-[11px] text-slate-400 font-mono">
             {totalItems} {totalItems === 1 ? 'registro encontrado' : 'registros encontrados'}
