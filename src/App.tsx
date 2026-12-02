@@ -16,6 +16,7 @@ import SubCategories from './components/SubCategories';
 import Expenses from './components/Expenses';
 import Reports from './components/Reports';
 import ReportsComparative from './components/ReportsComparative';
+import ReportsDivergences from './components/ReportsDivergences';
 import Clients from './components/Clients';
 import Operators from './components/Operators';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -1443,6 +1444,7 @@ export default function App() {
                  currentTab === 'reports-expenses' ? 'Relatório de Saídas' :
                  currentTab === 'reports-pending' ? 'Relatório de Pendências' :
                  currentTab === 'reports-comparative' ? 'Relatório Comparativo' :
+                 currentTab === 'reports-divergences' ? 'Relatório de Divergências' :
                  currentTab.toUpperCase()}
               </span>
             </div>
@@ -1514,6 +1516,7 @@ export default function App() {
                     {currentTab === 'reports-expenses' && 'Relatório de Saídas / Despesas'}
                     {currentTab === 'reports-pending' && 'Relatório de Pendências / Contas a Receber'}
                     {currentTab === 'reports-comparative' && 'Relatório Comparativo de Períodos'}
+                    {currentTab === 'reports-divergences' && 'Relatório de Divergências (Entradas x Saídas)'}
                   </h1>
                   <p className="text-slate-400 text-xs mt-0.5">
                     {currentTab === 'reports-general' && 'Confira o demonstrativo do balanço de caixa do seu despachante.'}
@@ -1521,6 +1524,7 @@ export default function App() {
                     {currentTab === 'reports-expenses' && 'Acompanhe as saídas detalhadas de gastos e despesas.'}
                     {currentTab === 'reports-pending' && 'Acompanhe a lista completa de lançamentos e serviços com faturas pendentes.'}
                     {currentTab === 'reports-comparative' && 'Compare o faturamento, as saídas e os quantitativos entre dois períodos distintos.'}
+                    {currentTab === 'reports-divergences' && 'Identifique serviços recebidos de subcategorias coincidentes que ainda não possuem saída registrada para a mesma placa.'}
                   </p>
                 </div>
               </div>
@@ -1576,6 +1580,16 @@ export default function App() {
                   }`}
                 >
                   Relatório Comparativo
+                </button>
+                <button
+                  onClick={() => handleNavigate('reports-divergences')}
+                  className={`flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs font-bold tracking-wide transition-all cursor-pointer ${
+                    currentTab === 'reports-divergences'
+                      ? 'bg-emerald-600 text-white shadow-md'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800/40'
+                  }`}
+                >
+                  Relatório de Divergências
                 </button>
               </div>
             </div>
@@ -1672,6 +1686,15 @@ export default function App() {
               expenses={filteredExpenses}
               subCategories={filteredSubCategories}
               currentSession={currentSession}
+            />
+          )}
+
+          {currentTab === 'reports-divergences' && (
+            <ReportsDivergences
+              services={filteredServices}
+              expenses={filteredExpenses}
+              subCategories={filteredSubCategories}
+              clients={filteredClients}
             />
           )}
 
