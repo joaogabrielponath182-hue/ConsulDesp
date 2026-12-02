@@ -1753,7 +1753,7 @@ function ReportsComparative({ services, expenses, subCategories, currentSession 
             { label: 'Placas', key: 'placas', color: 'text-amber-400', bg: 'bg-amber-500/10' },
             { label: 'Placas Pedidas', key: 'placasPedidas', color: 'text-rose-400', bg: 'bg-rose-500/10' },
             { label: 'Vistoria', key: 'vistorias', color: 'text-sky-400', bg: 'bg-sky-500/10' },
-            { label: 'Vistorias Pedidas', key: 'vistoriasPedidas', color: 'text-rose-400', bg: 'bg-rose-500/10' },
+            { label: 'Vistoria Pedidas', key: 'vistoriasPedidas', color: 'text-rose-400', bg: 'bg-rose-500/10' },
             { label: 'CRLV-E', key: 'retCrlve', color: 'text-blue-400', bg: 'bg-blue-500/10' },
             { label: 'ATPV-E', key: 'atpv', color: 'text-indigo-400', bg: 'bg-indigo-500/10' }
           ].map(item => {

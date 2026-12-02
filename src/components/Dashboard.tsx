@@ -1255,7 +1255,7 @@ function Dashboard({
               </div>
               <div className="flex justify-between items-center text-xs text-slate-300 pb-2 border-b border-slate-800/60">
                 <div>
-                  <span className="font-bold text-slate-300 uppercase text-[10px] block">Vistorias Pedidas</span>
+                  <span className="font-bold text-slate-300 uppercase text-[10px] block">Vistoria Pedidas</span>
                   <span className="text-[10px] text-slate-400 font-mono block mt-0.5">
                     Média: <span className="text-slate-200 font-semibold">{formatCurrency(subcategoryStats.vistoriasPedidas.avg)}</span>
                   </span>
