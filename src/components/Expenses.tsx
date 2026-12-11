@@ -377,6 +377,28 @@ const getDateNDaysAgoStr = (days: number) => {
   return `${year}-${month}-${day}`;
 };
 
+const EXPENSES_REPORT_FILTERS_KEY = 'dep_reports_expenses_filters_v1';
+
+interface ExpensesFiltersStorage {
+  search?: string;
+  selectedCategories?: string[];
+  startDate?: string;
+  endDate?: string;
+  selectedPaymentMethod?: string;
+  sortOrder?: 'oldest' | 'newest';
+  pageSize?: number;
+}
+
+const loadSavedExpensesFilters = (): ExpensesFiltersStorage => {
+  try {
+    const raw = localStorage.getItem(EXPENSES_REPORT_FILTERS_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) {
+    console.error('Erro ao carregar filtros salvos do relatório de saídas:', e);
+  }
+  return {};
+};
+
 function Expenses({
   expenses,
   subCategories,
@@ -419,17 +441,41 @@ function Expenses({
     return list;
   }, [subCategories, expenses]);
 
-  // Filters state
-  const [search, setSearch] = useState('');
-  const [selectedCategories, setSelectedCategories] = useState<string[]>(['all']);
-  const [startDate, setStartDate] = useState<string>('');
-  const [endDate, setEndDate] = useState<string>('');
-  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<string>('all');
-  const [sortOrder, setSortOrder] = useState<'oldest' | 'newest'>('newest');
+  const initialFilters = React.useMemo(
+    () => (viewMode === 'list' ? loadSavedExpensesFilters() : {}),
+    [viewMode]
+  );
+
+  // Filters state (persisted in localStorage when in list mode)
+  const [search, setSearch] = useState(initialFilters.search || '');
+  const [selectedCategories, setSelectedCategories] = useState<string[]>(initialFilters.selectedCategories || ['all']);
+  const [startDate, setStartDate] = useState<string>(initialFilters.startDate || '');
+  const [endDate, setEndDate] = useState<string>(initialFilters.endDate || '');
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<string>(initialFilters.selectedPaymentMethod || 'all');
+  const [sortOrder, setSortOrder] = useState<'oldest' | 'newest'>(initialFilters.sortOrder || 'newest');
 
   // Pagination state (50 items per page for instant zero-lag DOM rendering)
   const [currentPage, setCurrentPage] = useState<number>(1);
-  const [pageSize, setPageSize] = useState<number>(50);
+  const [pageSize, setPageSize] = useState<number>(initialFilters.pageSize || 50);
+
+  // Save report filters whenever any filter changes in list mode
+  React.useEffect(() => {
+    if (viewMode !== 'list') return;
+    try {
+      const filtersToSave: ExpensesFiltersStorage = {
+        search,
+        selectedCategories,
+        startDate,
+        endDate,
+        selectedPaymentMethod,
+        sortOrder,
+        pageSize
+      };
+      localStorage.setItem(EXPENSES_REPORT_FILTERS_KEY, JSON.stringify(filtersToSave));
+    } catch (e) {
+      console.error('Erro ao salvar filtros do relatório de saídas:', e);
+    }
+  }, [viewMode, search, selectedCategories, startDate, endDate, selectedPaymentMethod, sortOrder, pageSize]);
 
   // Quick date presets
   const handleSetToday = () => {
@@ -463,6 +509,11 @@ function Expenses({
     setEndDate('');
     setSelectedPaymentMethod('all');
     setCurrentPage(1);
+    if (viewMode === 'list') {
+      try {
+        localStorage.removeItem(EXPENSES_REPORT_FILTERS_KEY);
+      } catch {}
+    }
   };
 
   // Reset page to 1 whenever any filter or search changes

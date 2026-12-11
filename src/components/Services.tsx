@@ -272,6 +272,30 @@ const getDateNDaysAgoStr = (days: number) => {
   return `${year}-${month}-${day}`;
 };
 
+const SERVICES_REPORT_FILTERS_KEY = 'dep_reports_services_filters_v1';
+const PENDING_REPORT_FILTERS_KEY = 'dep_reports_pending_filters_v1';
+
+interface ServicesFiltersStorage {
+  search?: string;
+  selectedStatus?: string;
+  selectedPaymentMethod?: string;
+  startDate?: string;
+  endDate?: string;
+  selectedCategories?: string[];
+  sortOrder?: 'oldest' | 'newest';
+  pageSize?: number;
+}
+
+const loadSavedServicesFilters = (storageKey: string): ServicesFiltersStorage => {
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (raw) return JSON.parse(raw);
+  } catch (e) {
+    console.error('Erro ao carregar filtros salvos do relatório de serviços:', e);
+  }
+  return {};
+};
+
 function Services({
   services,
   subCategories,
@@ -288,25 +312,53 @@ function Services({
   isPendingReport = false,
   onRedirectToForm
 }: ServicesProps) {
-  // Filters state
-  const [search, setSearch] = useState('');
-  const [selectedStatus, setSelectedStatus] = useState<string>('all');
-  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<string>('all');
-  const [startDate, setStartDate] = useState<string>('');
-  const [endDate, setEndDate] = useState<string>('');
-  const [selectedCategories, setSelectedCategories] = useState<string[]>(['all']);
-  const [sortOrder, setSortOrder] = useState<'oldest' | 'newest'>('newest');
+  const storageKey = isPendingReport ? PENDING_REPORT_FILTERS_KEY : SERVICES_REPORT_FILTERS_KEY;
+  const initialFilters = React.useMemo(
+    () => (viewMode === 'list' ? loadSavedServicesFilters(storageKey) : {}),
+    [viewMode, storageKey]
+  );
 
-  // Sync selectedStatus with initialStatusFilter prop when it changes
+  // Filters state (persisted in localStorage when in report list mode)
+  const [search, setSearch] = useState(initialFilters.search || '');
+  const [selectedStatus, setSelectedStatus] = useState<string>(
+    initialFilters.selectedStatus || (isPendingReport ? 'PENDENTE' : initialStatusFilter || 'all')
+  );
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<string>(initialFilters.selectedPaymentMethod || 'all');
+  const [startDate, setStartDate] = useState<string>(initialFilters.startDate || '');
+  const [endDate, setEndDate] = useState<string>(initialFilters.endDate || '');
+  const [selectedCategories, setSelectedCategories] = useState<string[]>(initialFilters.selectedCategories || ['all']);
+  const [sortOrder, setSortOrder] = useState<'oldest' | 'newest'>(initialFilters.sortOrder || 'newest');
+
+  // Only force status when explicitly navigating with a non-'all' filter (e.g. clicking Pendências shortcut)
   React.useEffect(() => {
-    if (initialStatusFilter) {
+    if (viewMode === 'list' && initialStatusFilter && initialStatusFilter !== 'all') {
       setSelectedStatus(initialStatusFilter);
     }
-  }, [initialStatusFilter]);
+  }, [initialStatusFilter, viewMode]);
 
   // Pagination state (50 items per page for instant zero-lag DOM rendering)
   const [currentPage, setCurrentPage] = useState<number>(1);
-  const [pageSize, setPageSize] = useState<number>(50);
+  const [pageSize, setPageSize] = useState<number>(initialFilters.pageSize || 50);
+
+  // Save report filters whenever any filter changes in list mode
+  React.useEffect(() => {
+    if (viewMode !== 'list') return;
+    try {
+      const filtersToSave: ServicesFiltersStorage = {
+        search,
+        selectedStatus,
+        selectedPaymentMethod,
+        startDate,
+        endDate,
+        selectedCategories,
+        sortOrder,
+        pageSize
+      };
+      localStorage.setItem(storageKey, JSON.stringify(filtersToSave));
+    } catch (e) {
+      console.error('Erro ao salvar filtros do relatório de serviços:', e);
+    }
+  }, [viewMode, storageKey, search, selectedStatus, selectedPaymentMethod, startDate, endDate, selectedCategories, sortOrder, pageSize]);
 
   // Quick date presets
   const handleSetToday = () => {
@@ -335,12 +387,17 @@ function Services({
 
   const handleResetFilters = () => {
     setSearch('');
-    setSelectedStatus('all');
+    setSelectedStatus(isPendingReport ? 'PENDENTE' : 'all');
     setSelectedPaymentMethod('all');
     setStartDate('');
     setEndDate('');
     setSelectedCategories(['all']);
     setCurrentPage(1);
+    if (viewMode === 'list') {
+      try {
+        localStorage.removeItem(storageKey);
+      } catch {}
+    }
   };
 
   // Reset page to 1 whenever any filter or search changes

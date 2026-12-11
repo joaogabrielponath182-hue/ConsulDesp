@@ -307,6 +307,8 @@ function ReportsComparative({ services, expenses, subCategories, currentSession 
     let placasTotal = 0;
     let placasPedidas = 0;
     let placasPedidasTotal = 0;
+    let suportePlacas = 0;
+    let suportePlacasTotal = 0;
     let vistorias = 0;
     let vistoriasTotal = 0;
     let vistoriasPedidas = 0;
@@ -329,6 +331,9 @@ function ReportsComparative({ services, expenses, subCategories, currentSession 
           } else if (normalized === "HONORARIO" || normalized === "HONORARIOS" || normalized.startsWith("HONORARIO")) {
             honorarios++;
             honorariosTotal += val;
+          } else if (normalized === "SUPORTE DE PLACAS" || normalized === "SUPORTE DE PLACA" || normalized.startsWith("SUPORTE DE PLACA") || (normalized.includes("SUPORTE") && normalized.includes("PLACA"))) {
+            suportePlacas++;
+            suportePlacasTotal += val;
           } else if (normalized === "PLACA" || normalized === "PLACAS" || normalized.startsWith("PLACA")) {
             placas++;
             placasTotal += val;
@@ -346,7 +351,7 @@ function ReportsComparative({ services, expenses, subCategories, currentSession 
       }
     });
 
-    // Placas Pedidas e Vistoria Pedidas (SAÍDAS - categorias PLACA e VISTORIA)
+    // Placas Pedidas e Vistorias Pedidas (SAÍDAS - categorias PLACA e VISTORIA)
     filteredExpenses.forEach(exp => {
       const cat = (exp.category || '').trim().toUpperCase();
       const normalizedCat = cat.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -397,10 +402,23 @@ function ReportsComparative({ services, expenses, subCategories, currentSession 
       honorariosRevenda: honorariosRevenda > 0 ? honorariosRevendaTotal / honorariosRevenda : 0,
       placas: placas > 0 ? placasTotal / placas : 0,
       placasPedidas: placasPedidas > 0 ? placasPedidasTotal / placasPedidas : 0,
+      suportePlacas: suportePlacas > 0 ? suportePlacasTotal / suportePlacas : 0,
       vistorias: vistorias > 0 ? vistoriasTotal / vistorias : 0,
       vistoriasPedidas: vistoriasPedidas > 0 ? vistoriasPedidasTotal / vistoriasPedidas : 0,
       retCrlve: retCrlve > 0 ? retCrlveTotal / retCrlve : 0,
       atpv: atpv > 0 ? (atpvTotal - atpv * 10) / atpv : 0
+    };
+
+    const quantitativeTotals = {
+      honorarios: honorariosTotal,
+      honorariosRevenda: honorariosRevendaTotal,
+      placas: placasTotal,
+      placasPedidas: placasPedidasTotal,
+      suportePlacas: suportePlacasTotal,
+      vistorias: vistoriasTotal,
+      vistoriasPedidas: vistoriasPedidasTotal,
+      retCrlve: retCrlveTotal,
+      atpv: atpvTotal
     };
 
     // General commission calculations (Painel Geral: todos os usuários):
@@ -588,8 +606,9 @@ function ReportsComparative({ services, expenses, subCategories, currentSession 
       cashRevenues,
       pixExpenses,
       cashExpenses,
-      quantitatives: { honorarios, honorariosRevenda, placas, placasPedidas, vistorias, vistoriasPedidas, retCrlve, atpv },
+      quantitatives: { honorarios, honorariosRevenda, placas, placasPedidas, suportePlacas, vistorias, vistoriasPedidas, retCrlve, atpv },
       quantitativeAverages,
+      quantitativeTotals,
       comissaoGeral: {
         rateLabel: periodCommissionRateLabel,
         rate: periodCommissionRate,
@@ -871,7 +890,7 @@ function ReportsComparative({ services, expenses, subCategories, currentSession 
 
     // Quantitative metrics text
     summaryText += `\n\n**Análise Quantitativa**: `;
-    summaryText += `No período de ${formatDateLabel(startDateA)} até ${formatDateLabel(endDateA)} (${labelMonthA}), registramos o lançamento de ${metricsA.quantitatives.honorarios} Honorários (contra ${metricsB.quantitatives.honorarios} em ${labelMonthB}), ${metricsA.quantitatives.placas} Placas (contra ${metricsB.quantitatives.placas}), ${metricsA.quantitatives.placasPedidas} Placas Pedidas (contra ${metricsB.quantitatives.placasPedidas}), ${metricsA.quantitatives.vistorias} Vistorias (contra ${metricsB.quantitatives.vistorias}), ${metricsA.quantitatives.vistoriasPedidas} Vistorias Pedidas (contra ${metricsB.quantitatives.vistoriasPedidas}), ${metricsA.quantitatives.honorariosRevenda} Honorários de Revenda (contra ${metricsB.quantitatives.honorariosRevenda}), ${metricsA.quantitatives.retCrlve} Retiradas de CRLV-E (contra ${metricsB.quantitatives.retCrlve}) e ${metricsA.quantitatives.atpv} ATPV-E (contra ${metricsB.quantitatives.atpv} em ${labelMonthB}). `;
+    summaryText += `No período de ${formatDateLabel(startDateA)} até ${formatDateLabel(endDateA)} (${labelMonthA}), registramos o lançamento de ${metricsA.quantitatives.honorarios} Honorários (contra ${metricsB.quantitatives.honorarios} em ${labelMonthB}), ${metricsA.quantitatives.placas} Placas (contra ${metricsB.quantitatives.placas}), ${metricsA.quantitatives.placasPedidas} Placas Pedidas (contra ${metricsB.quantitatives.placasPedidas}), ${metricsA.quantitatives.suportePlacas} Suportes de Placas (contra ${metricsB.quantitatives.suportePlacas}), ${metricsA.quantitatives.vistorias} Vistorias (contra ${metricsB.quantitatives.vistorias}), ${metricsA.quantitatives.vistoriasPedidas} Vistorias Pedidas (contra ${metricsB.quantitatives.vistoriasPedidas}), ${metricsA.quantitatives.honorariosRevenda} Honorários de Revenda (contra ${metricsB.quantitatives.honorariosRevenda}), ${metricsA.quantitatives.retCrlve} Retiradas de CRLV-E (contra ${metricsB.quantitatives.retCrlve}) e ${metricsA.quantitatives.atpv} ATPV-E (contra ${metricsB.quantitatives.atpv} em ${labelMonthB}). `;
 
     // Payment methods
     const pixVar = getVariance(metricsA.pixRevenues, metricsB.pixRevenues);
@@ -1752,13 +1771,16 @@ function ReportsComparative({ services, expenses, subCategories, currentSession 
             { label: 'Hon. Revenda', key: 'honorariosRevenda', color: 'text-teal-400', bg: 'bg-teal-500/10' },
             { label: 'Placas', key: 'placas', color: 'text-amber-400', bg: 'bg-amber-500/10' },
             { label: 'Placas Pedidas', key: 'placasPedidas', color: 'text-rose-400', bg: 'bg-rose-500/10' },
+            { label: 'Suporte de Placas', key: 'suportePlacas', color: 'text-amber-400', bg: 'bg-amber-500/10', showTotal: true },
             { label: 'Vistoria', key: 'vistorias', color: 'text-sky-400', bg: 'bg-sky-500/10' },
-            { label: 'Vistoria Pedidas', key: 'vistoriasPedidas', color: 'text-rose-400', bg: 'bg-rose-500/10' },
+            { label: 'Vistorias Pedidas', key: 'vistoriasPedidas', color: 'text-rose-400', bg: 'bg-rose-500/10' },
             { label: 'CRLV-E', key: 'retCrlve', color: 'text-blue-400', bg: 'bg-blue-500/10' },
             { label: 'ATPV-E', key: 'atpv', color: 'text-indigo-400', bg: 'bg-indigo-500/10' }
           ].map(item => {
             const countA = metricsA.quantitatives[item.key as keyof typeof metricsA.quantitatives] || 0;
             const countB = metricsB.quantitatives[item.key as keyof typeof metricsB.quantitatives] || 0;
+            const totalA = metricsA.quantitativeTotals[item.key as keyof typeof metricsA.quantitativeTotals] || 0;
+            const totalB = metricsB.quantitativeTotals[item.key as keyof typeof metricsB.quantitativeTotals] || 0;
             const avgA = metricsA.quantitativeAverages[item.key as keyof typeof metricsA.quantitativeAverages] || 0;
             const avgB = metricsB.quantitativeAverages[item.key as keyof typeof metricsB.quantitativeAverages] || 0;
             const diff = countA - countB;
@@ -1771,6 +1793,12 @@ function ReportsComparative({ services, expenses, subCategories, currentSession 
                     <span className="text-lg font-black text-white font-mono">{countA}</span>
                     <span className="text-[10px] text-slate-500 font-mono">vs {countB}</span>
                   </div>
+                  {item.showTotal && (
+                    <div className="text-[10px] text-slate-400 font-mono mt-1 space-y-0.5">
+                      <div>Valor: <span className="text-slate-200 font-semibold">{formatCurrency(totalA)}</span></div>
+                      <div className="text-[9px] text-slate-500">vs {formatCurrency(totalB)}</div>
+                    </div>
+                  )}
                   <div className="text-[10px] text-slate-400 font-mono mt-1 space-y-0.5">
                     <div>Média: <span className="text-slate-200 font-semibold">{formatCurrency(avgA)}</span></div>
                     <div className="text-[9px] text-slate-500">vs {formatCurrency(avgB)}</div>
