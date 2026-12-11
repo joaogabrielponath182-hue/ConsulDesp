@@ -111,8 +111,7 @@ function Sidebar({
         { id: 'reports-services', name: 'Relatório de Serviços' },
         { id: 'reports-expenses', name: 'Relatório de Saídas' },
         { id: 'reports-pending', name: 'Relatório de Pendências' },
-        { id: 'reports-comparative', name: 'Relatório Comparativo' },
-        { id: 'reports-divergences', name: 'Relatório de Divergências' }
+        { id: 'reports-comparative', name: 'Relatório Comparativo' }
       ]
     },
     { id: 'subcategories', name: 'Subcategorias', icon: Layers },
@@ -131,8 +130,7 @@ function Sidebar({
         { id: 'reports-services', name: 'Relatório de Entrada' },
         { id: 'reports-expenses', name: 'Relatório de Saídas' },
         { id: 'reports-pending', name: 'Relatório de Pendências' },
-        { id: 'reports-comparative', name: 'Relatório Comparativo' },
-        { id: 'reports-divergences', name: 'Relatório de Divergências' }
+        { id: 'reports-comparative', name: 'Relatório Comparativo' }
       ]
     }
   ];
