@@ -50,7 +50,8 @@ import {
   fetchInternalUsers,
   saveInternalUser,
   deleteInternalUser,
-  cleanAndDeduplicateSubcategories
+  cleanAndDeduplicateSubcategories,
+  normalizeSubCategoryName
 } from './lib/db';
 import AuthModal from './components/AuthModal';
 import LoginScreen from './components/LoginScreen';
@@ -87,6 +88,11 @@ export default function App() {
 
   // States
   const [subCategories, setSubCategories] = useState<SubCategory[]>([]);
+  const subCategoriesRef = useRef<SubCategory[]>([]);
+  const rawCloudSubCategoriesRef = useRef<SubCategory[]>([]);
+  useEffect(() => {
+    subCategoriesRef.current = subCategories;
+  }, [subCategories]);
   const [services, setServices] = useState<Service[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [personalExpenses, setPersonalExpenses] = useState<PersonalExpense[]>([]);
@@ -190,27 +196,26 @@ export default function App() {
       setServices(cloudData.services);
       setExpenses(cloudData.expenses);
 
-      // Make sure default subcategories exist if none exist yet
+      // Make sure default subcategories exist ONLY if truly absent in Firestore (never overwrite saved values)
       const defaults = getDefaultsForUser(dbUserId);
       const userSubs = [...cloudData.subCategories];
 
       for (const defSub of defaults) {
-        // Find existing subcategory by name and type
-        const foundIndex = userSubs.findIndex(sub => 
-          sub.name.trim().toUpperCase() === defSub.name && 
+        const defNormName = normalizeSubCategoryName(defSub.name);
+        const foundIndex = userSubs.findIndex(sub =>
+          normalizeSubCategoryName(sub.name) === defNormName &&
           (sub.type || 'RECEITA') === defSub.type
         );
         if (foundIndex === -1) {
           const newSub: SubCategory = {
             id: `${dbUserId}_${defSub.id}`,
-            name: defSub.name,
+            name: defNormName,
             defaultValue: defSub.defaultValue,
             type: defSub.type,
             categoryGroup: defSub.categoryGroup || 'SERVIÇOS',
             operator: dbUserId
           };
           userSubs.push(newSub);
-          // Save to Firestore in background
           try {
             await saveSubCategory(dbUserId, newSub);
           } catch (e) {
@@ -219,7 +224,9 @@ export default function App() {
         }
       }
 
+      rawCloudSubCategoriesRef.current = userSubs;
       const cleanedSubs = cleanAndDeduplicateSubcategories(userSubs, dbUserId);
+      subCategoriesRef.current = cleanedSubs;
       setSubCategories(cleanedSubs);
       setPersonalExpenses(cloudData.personalExpenses || []);
       setClients(cloudData.clients || []);
@@ -366,9 +373,11 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // Ensure default subcategories exist for the current session (if not present yet)
+  // Ensure default subcategories exist locally when offline only.
+  // When cloud is connected, handleFetchAndSyncOnLogin handles missing defaults AFTER reading Firestore
+  // so hardcoded defaults can never overwrite custom values stored in the database.
   useEffect(() => {
-    if (!currentSession) return;
+    if (!currentSession || isCloudConnected) return;
     const dbUserId = getDbUserId(currentSession.username);
     const defaults = getDefaultsForUser(dbUserId);
 
@@ -377,14 +386,15 @@ export default function App() {
       const userSubs = [...prev];
 
       defaults.forEach(defSub => {
-        const foundIndex = userSubs.findIndex(sub => 
-          sub.name.trim().toUpperCase() === defSub.name && 
+        const defNormName = normalizeSubCategoryName(defSub.name);
+        const foundIndex = userSubs.findIndex(sub =>
+          normalizeSubCategoryName(sub.name) === defNormName &&
           (sub.type || 'RECEITA') === defSub.type
         );
         if (foundIndex === -1) {
           const newSub: SubCategory = {
             id: `${dbUserId}_${defSub.id}`,
-            name: defSub.name,
+            name: defNormName,
             defaultValue: defSub.defaultValue,
             type: defSub.type,
             categoryGroup: defSub.categoryGroup || 'SERVIÇOS',
@@ -392,16 +402,12 @@ export default function App() {
           };
           userSubs.push(newSub);
           hasChanges = true;
-
-          if (isCloudConnected) {
-            saveSubCategory(dbUserId, newSub).catch(err => console.error(err));
-          }
         }
-        // If it already exists, do NOT overwrite the custom defaultValue!
       });
 
       if (hasChanges) {
         const cleaned = cleanAndDeduplicateSubcategories(userSubs, dbUserId);
+        subCategoriesRef.current = cleaned;
         localStorage.setItem('dep_subcategories', JSON.stringify(cleaned));
         return cleaned;
       }
@@ -676,7 +682,9 @@ export default function App() {
         const cloudData = await fetchUserData(dbUserId, currentSession.isAdmin);
         setServices(cloudData.services);
         setExpenses(cloudData.expenses);
+        rawCloudSubCategoriesRef.current = cloudData.subCategories;
         const cleanedSubs = cleanAndDeduplicateSubcategories(cloudData.subCategories, dbUserId);
+        subCategoriesRef.current = cleanedSubs;
         setSubCategories(cleanedSubs);
         setPersonalExpenses(cloudData.personalExpenses || []);
         setClients(cloudData.clients || []);
@@ -717,29 +725,24 @@ export default function App() {
     type: 'RECEITA' | 'GASTO' = 'RECEITA',
     categoryGroup: 'SERVIÇOS' | 'PESSOAIS' | 'OUTROS' = 'SERVIÇOS'
   ) => {
-    let normalizedName = name.trim().toUpperCase();
-    if (['HONORÁRIO', 'HONORARIOS', 'HONORÁRIOS', 'HONORARIO'].includes(normalizedName)) {
-      normalizedName = 'HONORARIO';
-    } else if (['PLACA', 'PLACAS'].includes(normalizedName)) {
-      normalizedName = 'PLACA';
-    } else if (['SERVIÇOS', 'SERVICOS'].includes(normalizedName)) {
-      normalizedName = 'SERVIÇOS';
-    }
+    const normalizedName = normalizeSubCategoryName(name);
+    const now = Date.now();
 
     const newSub: SubCategory = {
-      id: `sub-${Date.now()}`,
+      id: `sub-${now}`,
       name: normalizedName,
-      defaultValue,
+      defaultValue: Number(defaultValue),
       type,
       categoryGroup,
-      operator: currentSession?.username || 'admin'
+      operator: currentSession?.username || 'admin',
+      updatedAt: now
     };
 
-    setSubCategories(prev => {
-      const updated = cleanAndDeduplicateSubcategories([...prev, newSub], currentSession?.username);
-      localStorage.setItem('dep_subcategories', JSON.stringify(updated));
-      return updated;
-    });
+    const updated = cleanAndDeduplicateSubcategories([...subCategoriesRef.current, newSub], currentSession?.username);
+    subCategoriesRef.current = updated;
+    rawCloudSubCategoriesRef.current = [...rawCloudSubCategoriesRef.current, newSub];
+    setSubCategories(updated);
+    localStorage.setItem('dep_subcategories', JSON.stringify(updated));
 
     if (currentSession && isCloudConnected) {
       try {
@@ -770,6 +773,8 @@ export default function App() {
       }
 
       const updated = prev.filter(sub => sub.id !== id);
+      subCategoriesRef.current = updated;
+      rawCloudSubCategoriesRef.current = rawCloudSubCategoriesRef.current.filter(sub => sub.id !== id);
       localStorage.setItem('dep_subcategories', JSON.stringify(updated));
       return updated;
     });
@@ -789,52 +794,74 @@ export default function App() {
     defaultValue: number,
     categoryGroup?: 'SERVIÇOS' | 'PESSOAIS' | 'OUTROS'
   ) => {
-    let normalizedName = name.trim().toUpperCase();
-    if (['HONORÁRIO', 'HONORARIOS', 'HONORÁRIOS', 'HONORARIO'].includes(normalizedName)) {
-      normalizedName = 'HONORARIO';
-    } else if (['PLACA', 'PLACAS'].includes(normalizedName)) {
-      normalizedName = 'PLACA';
-    } else if (['SERVIÇOS', 'SERVICOS'].includes(normalizedName)) {
-      normalizedName = 'SERVIÇOS';
+    const normalizedName = normalizeSubCategoryName(name);
+    const now = Date.now();
+    const numericValue = Number(defaultValue);
+    const currentList = subCategoriesRef.current;
+    const targetSub = currentList.find(s => s.id === id) || rawCloudSubCategoriesRef.current.find(s => s.id === id);
+    const targetType = targetSub?.type || 'RECEITA';
+    const targetNormName = targetSub ? normalizeSubCategoryName(targetSub.name) : normalizedName;
+    const newCategoryGroup = categoryGroup !== undefined ? categoryGroup : (targetSub?.categoryGroup || 'SERVIÇOS');
+    const fixedNames = ['HONORÁRIO', 'HONORARIOS', 'HONORÁRIOS', 'HONORARIO', 'PLACA', 'RET. CRLV-E', 'ATPV-E'];
+    const dbUserId = currentSession ? getDbUserId(currentSession.username) : 'joao.desp';
+
+    const matchesTargetSub = (sub: SubCategory) =>
+      sub.id === id ||
+      (targetSub !== undefined &&
+        normalizeSubCategoryName(sub.name) === targetNormName &&
+        (sub.type || 'RECEITA') === targetType);
+
+    const applyUpdate = (sub: SubCategory): SubCategory => {
+      const isFixed = fixedNames.includes(normalizeSubCategoryName(sub.name));
+      return {
+        ...sub,
+        name: isFixed ? normalizeSubCategoryName(sub.name) : normalizedName,
+        defaultValue: numericValue,
+        categoryGroup: newCategoryGroup,
+        operator: currentSession?.username || sub.operator || 'admin',
+        updatedAt: now
+      };
+    };
+
+    // Compute updated state synchronously BEFORE any async Firestore write so React batching can never skip saving
+    const updatedList = currentList.map(sub => (matchesTargetSub(sub) ? applyUpdate(sub) : sub));
+    const cleaned = cleanAndDeduplicateSubcategories(updatedList, dbUserId);
+    subCategoriesRef.current = cleaned;
+    setSubCategories(cleaned);
+    localStorage.setItem('dep_subcategories', JSON.stringify(cleaned));
+
+    // Collect every matching document (including any legacy duplicate IDs fetched from Firestore)
+    const docsToSaveMap = new Map<string, SubCategory>();
+    rawCloudSubCategoriesRef.current = rawCloudSubCategoriesRef.current.map(sub => {
+      if (matchesTargetSub(sub)) {
+        const next = applyUpdate(sub);
+        docsToSaveMap.set(next.id, next);
+        return next;
+      }
+      return sub;
+    });
+    currentList.forEach(sub => {
+      if (matchesTargetSub(sub)) {
+        const next = applyUpdate(sub);
+        docsToSaveMap.set(next.id, next);
+      }
+    });
+    const cleanedMatch = cleaned.find(sub =>
+      sub.id === id ||
+      (normalizeSubCategoryName(sub.name) === (targetSub && fixedNames.includes(targetNormName) ? targetNormName : normalizedName) &&
+        (sub.type || 'RECEITA') === targetType)
+    );
+    if (cleanedMatch) {
+      docsToSaveMap.set(cleanedMatch.id, cleanedMatch);
     }
 
-    let targetCleanedToSave: SubCategory | null = null;
-
-    setSubCategories(prev => {
-      const targetSub = prev.find(s => s.id === id);
-      const targetType = targetSub?.type || 'RECEITA';
-      const newCategoryGroup = categoryGroup !== undefined ? categoryGroup : (targetSub?.categoryGroup || 'SERVIÇOS');
-
-      const updated = prev.map(sub => {
-        const matchesTarget = sub.id === id || (targetSub && sub.name.trim().toUpperCase() === targetSub.name.trim().toUpperCase() && (sub.type || 'RECEITA') === targetType);
-        if (matchesTarget) {
-          const isFixed = ['HONORÁRIO', 'HONORARIOS', 'HONORÁRIOS', 'HONORARIO', 'PLACA', 'RET. CRLV-E', 'ATPV-E'].includes(sub.name.trim().toUpperCase());
-          return {
-            ...sub,
-            name: isFixed ? sub.name : normalizedName,
-            defaultValue: Number(defaultValue),
-            categoryGroup: newCategoryGroup,
-            operator: currentSession?.username || sub.operator || 'admin'
-          };
+    if (currentSession && isCloudConnected && docsToSaveMap.size > 0) {
+      for (const docToSave of docsToSaveMap.values()) {
+        try {
+          await saveSubCategory(dbUserId, docToSave);
+        } catch (err) {
+          console.error("Erro ao atualizar subcategoria na nuvem:", err);
         }
-        return sub;
-      });
-
-      const cleaned = cleanAndDeduplicateSubcategories(updated, currentSession?.username);
-      localStorage.setItem('dep_subcategories', JSON.stringify(cleaned));
-      targetCleanedToSave = cleaned.find(sub => 
-        sub.id === id || (targetSub && sub.name.trim().toUpperCase() === targetSub.name.trim().toUpperCase() && (sub.type || 'RECEITA') === targetType)
-      ) || null;
-      return cleaned;
-    });
-
-    if (currentSession && isCloudConnected && targetCleanedToSave) {
-      try {
-        const isDemo = currentSession.username.toLowerCase() === 'user' || currentSession.username === 'user-demo-default' || currentSession.username === 'user-demo';
-        const dbUserId = isDemo ? currentSession.username : 'joao.desp';
-        await saveSubCategory(dbUserId, targetCleanedToSave);
-      } catch (err) {
-        console.error("Erro ao atualizar subcategoria na nuvem:", err);
       }
     }
   }, [currentSession, isCloudConnected]);

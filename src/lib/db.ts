@@ -187,7 +187,8 @@ export async function fetchUserData(userId: string, isAdmin: boolean = false) {
         defaultValue: data.defaultValue || 0,
         type: data.type || 'RECEITA',
         categoryGroup: data.categoryGroup || 'SERVIÇOS',
-        operator: data.operator || data.userId || userId
+        operator: data.operator || data.userId || userId,
+        ...(typeof data.updatedAt === 'number' ? { updatedAt: data.updatedAt } : {})
       });
     });
 
@@ -816,10 +817,30 @@ export function getFirestoreUsageMetrics(): UsageMetrics {
 }
 
 /**
+ * Normalize subcategory name variants consistently across RECEITA and GASTO.
+ */
+export function normalizeSubCategoryName(rawName?: string): string {
+  const name = (rawName || '').trim().toUpperCase();
+  if (['HONORÁRIO', 'HONORARIOS', 'HONORÁRIOS', 'HONORARIO'].includes(name)) {
+    return 'HONORARIO';
+  }
+  if (['HONORÁRIO REVENDA', 'HONORARIO REVENDA', 'HONORÁRIOS REVENDA', 'HONORARIOS REVENDA'].includes(name)) {
+    return 'HONORARIO REVENDA';
+  }
+  if (['SERVIÇOS', 'SERVICOS'].includes(name)) {
+    return 'SERVIÇOS';
+  }
+  if (['PLACA', 'PLACAS'].includes(name)) {
+    return 'PLACA';
+  }
+  return name;
+}
+
+/**
  * Deduplicate and normalize subcategory names.
  * - Converts "HONORÁRIO", "HONORARIOS", "HONORÁRIOS" -> "HONORARIO"
  * - Keeps only one entry for each combination of name and type (RECEITA or GASTO)
- * - Prefers keeping subcategories that have fixed IDs (starting with 'sub-fixed')
+ * - Always prioritizes the most recently edited entry (highest updatedAt timestamp)
  */
 export function cleanAndDeduplicateSubcategories(list: SubCategory[], currentOp?: string): SubCategory[] {
   if (!Array.isArray(list)) return [];
@@ -828,18 +849,7 @@ export function cleanAndDeduplicateSubcategories(list: SubCategory[], currentOp?
 
   const normalizedList = list.map(sub => {
     if (!sub) return null;
-    let name = (sub.name || '').trim().toUpperCase();
-    
-    // Normalize Honorários variants
-    if (['HONORÁRIO', 'HONORARIOS', 'HONORÁRIOS', 'HONORARIO'].includes(name)) {
-      name = 'HONORARIO';
-    } else if (['HONORÁRIO REVENDA', 'HONORARIO REVENDA', 'HONORÁRIOS REVENDA', 'HONORARIOS REVENDA'].includes(name)) {
-      name = 'HONORARIO REVENDA';
-    } else if (['SERVIÇOS', 'SERVICOS'].includes(name)) {
-      name = 'SERVIÇOS';
-    } else if (['PLACA', 'PLACAS'].includes(name)) {
-      name = 'PLACA';
-    }
+    const name = normalizeSubCategoryName(sub.name);
 
     return {
       ...sub,
@@ -857,11 +867,24 @@ export function cleanAndDeduplicateSubcategories(list: SubCategory[], currentOp?
       map.set(key, { ...sub });
     } else {
       const existing = map.get(key)!;
-      // If the incoming sub has an operator matching currentOp, prefer its operator, ID, custom value and categoryGroup
-      if (currentOp && (sub.operator === currentOp || sub.id.startsWith(`${currentOp}_`))) {
+      const existingUpdated = typeof existing.updatedAt === 'number' ? existing.updatedAt : 0;
+      const incomingUpdated = typeof sub.updatedAt === 'number' ? sub.updatedAt : 0;
+
+      if (incomingUpdated > existingUpdated) {
+        // Most recently edited value ALWAYS wins (both RECEITA and GASTO)
+        map.set(key, {
+          ...existing,
+          ...sub,
+          categoryGroup: sub.categoryGroup || existing.categoryGroup || 'SERVIÇOS',
+          updatedAt: incomingUpdated
+        });
+      } else if (existingUpdated > incomingUpdated) {
+        // Existing entry was edited more recently; keep it untouched
+        return;
+      } else if (currentOp && (sub.operator === currentOp || sub.id.startsWith(`${currentOp}_`)) && !(existing.operator === currentOp || existing.id.startsWith(`${currentOp}_`))) {
         existing.id = sub.id;
         existing.operator = sub.operator;
-        if (typeof sub.defaultValue === 'number') {
+        if (typeof sub.defaultValue === 'number' && (sub.defaultValue > 0 || existing.defaultValue === 0)) {
           existing.defaultValue = sub.defaultValue;
         }
         if (sub.categoryGroup) {

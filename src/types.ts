@@ -13,6 +13,7 @@ export interface SubCategory {
   type: SubCategoryType;
   categoryGroup?: CategoryGroup;
   operator?: string;
+  updatedAt?: number;
 }
 
 export interface ServiceItem {
