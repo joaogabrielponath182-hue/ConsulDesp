@@ -112,3 +112,11 @@ export interface Lead {
   status: 'PENDENTE' | 'CONTATADO' | 'REJEITADO';
 }
 
+export interface ProcessCheckConfig {
+  cutoffDate: string;
+  taxaTolerance: number;
+  includePending: boolean;
+  dismissedKeys: string[];
+  updatedAt?: number;
+  userId?: string;
+}

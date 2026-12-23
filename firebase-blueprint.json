@@ -108,6 +108,20 @@
         "userId": { "type": "string" }
       },
       "required": ["id", "fullName", "username", "password", "userId"]
+    },
+    "ProcessCheckConfig": {
+      "title": "ProcessCheckConfig",
+      "description": "Synced configuration and dismissed items for Relatório de Conferência",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 120 },
+        "cutoffDate": { "type": "string", "maxLength": 10 },
+        "taxaTolerance": { "type": "number" },
+        "includePending": { "type": "boolean" },
+        "dismissedKeys": { "type": "array" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["userId", "cutoffDate", "taxaTolerance", "includePending", "dismissedKeys", "updatedAt"]
     }
   },
   "firestore": {
@@ -138,6 +152,10 @@
     "internal_users/{id}": {
       "schema": "InternalUser",
       "description": "Internal custom users / operators"
+    },
+    "process_check_config/{id}": {
+      "schema": "ProcessCheckConfig",
+      "description": "Shared process check report filters and manually dismissed items"
     }
   }
 }

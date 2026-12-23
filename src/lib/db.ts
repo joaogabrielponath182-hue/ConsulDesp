@@ -13,9 +13,10 @@ import {
   getDocs, 
   query, 
   where,
-  writeBatch 
+  writeBatch,
+  onSnapshot
 } from 'firebase/firestore';
-import { Service, Expense, SubCategory, PersonalExpense, Client, InternalUser, Lead } from '../types';
+import { Service, Expense, SubCategory, PersonalExpense, Client, InternalUser, Lead, ProcessCheckConfig } from '../types';
 
 
 export enum OperationType {
@@ -72,6 +73,7 @@ const SUBCATEGORIES_COLL = 'subcategories';
 const PERSONAL_EXPENSES_COLL = 'personal_expenses';
 const CLIENTS_COLL = 'clients';
 const LEADS_COLL = 'leads';
+const PROCESS_CHECK_CONFIG_COLL = 'process_check_config';
 
 /**
  * Removes all properties with value of `undefined` recursively to prevent Firestore errors
@@ -968,6 +970,118 @@ export async function fetchLeads() {
   }
 }
 
+/**
+ * Sanitize ProcessCheckConfig payload to guarantee bounded document size and valid types.
+ */
+function sanitizeProcessCheckConfig(userId: string, config: ProcessCheckConfig): ProcessCheckConfig & { userId: string; updatedAt: number } {
+  const safeCutoff = typeof config.cutoffDate === 'string' ? config.cutoffDate.trim().slice(0, 10) : '';
+  const rawTol = Number(config.taxaTolerance);
+  const safeTolerance = Number.isFinite(rawTol) && rawTol >= 0 ? rawTol : 0;
+  const safeIncludePending = Boolean(config.includePending);
+  const safeDismissedKeys = Array.isArray(config.dismissedKeys)
+    ? Array.from(
+        new Set(
+          config.dismissedKeys
+            .filter((k): k is string => typeof k === 'string' && k.trim().length > 0)
+            .map(k => k.trim().slice(0, 120))
+        )
+      ).slice(0, 5000)
+    : [];
 
+  return {
+    userId: userId.trim().slice(0, 120),
+    cutoffDate: safeCutoff,
+    taxaTolerance: safeTolerance,
+    includePending: safeIncludePending,
+    dismissedKeys: safeDismissedKeys,
+    updatedAt: typeof config.updatedAt === 'number' && Number.isFinite(config.updatedAt) ? config.updatedAt : Date.now()
+  };
+}
 
+/**
+ * Save/Update ProcessCheckConfig doc in Firestore (1 doc per office/demo account).
+ */
+export async function saveProcessCheckConfig(userId: string, config: ProcessCheckConfig) {
+  const docId = userId || 'joao.desp';
+  try {
+    const docRef = doc(db, PROCESS_CHECK_CONFIG_COLL, docId);
+    const payload = sanitizeProcessCheckConfig(docId, {
+      ...config,
+      updatedAt: Date.now()
+    });
+    await setDoc(docRef, cleanObject(payload), { merge: true });
+    trackFirestoreOp('write', 1);
+  } catch (err) {
+    console.error("Error saving process check config to Firestore: ", err);
+    handleFirestoreError(err, OperationType.WRITE, `${PROCESS_CHECK_CONFIG_COLL}/${docId}`);
+    throw err;
+  }
+}
 
+/**
+ * Fetch ProcessCheckConfig doc once from Firestore.
+ */
+export async function fetchProcessCheckConfig(userId: string): Promise<ProcessCheckConfig | null> {
+  const docId = userId || 'joao.desp';
+  try {
+    const docRef = doc(db, PROCESS_CHECK_CONFIG_COLL, docId);
+    const snap = await getDoc(docRef);
+    trackFirestoreOp('read', 1);
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    return sanitizeProcessCheckConfig(docId, {
+      cutoffDate: typeof data.cutoffDate === 'string' ? data.cutoffDate : '',
+      taxaTolerance: typeof data.taxaTolerance === 'number' ? data.taxaTolerance : 10,
+      includePending: Boolean(data.includePending),
+      dismissedKeys: Array.isArray(data.dismissedKeys) ? data.dismissedKeys : [],
+      updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : 0
+    });
+  } catch (err) {
+    console.error("Error fetching process check config from Firestore: ", err);
+    handleFirestoreError(err, OperationType.GET, `${PROCESS_CHECK_CONFIG_COLL}/${docId}`);
+    throw err;
+  }
+}
+
+/**
+ * Subscribe in real time to ProcessCheckConfig doc (single document listener).
+ * Calls onUpdate(config, hasPendingWrites) where config is null if the document doesn't exist yet.
+ */
+export function subscribeProcessCheckConfig(
+  userId: string,
+  onUpdate: (config: ProcessCheckConfig | null, hasPendingWrites: boolean) => void,
+  onError?: (err: unknown) => void
+) {
+  const docId = userId || 'joao.desp';
+  const docRef = doc(db, PROCESS_CHECK_CONFIG_COLL, docId);
+  return onSnapshot(
+    docRef,
+    (snap) => {
+      const hasPendingWrites = snap.metadata.hasPendingWrites;
+      if (!snap.exists()) {
+        onUpdate(null, hasPendingWrites);
+        return;
+      }
+      const data = snap.data();
+      onUpdate(
+        sanitizeProcessCheckConfig(docId, {
+          cutoffDate: typeof data.cutoffDate === 'string' ? data.cutoffDate : '',
+          taxaTolerance: typeof data.taxaTolerance === 'number' ? data.taxaTolerance : 10,
+          includePending: Boolean(data.includePending),
+          dismissedKeys: Array.isArray(data.dismissedKeys) ? data.dismissedKeys : [],
+          updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : 0
+        }),
+        hasPendingWrites
+      );
+    },
+    (err) => {
+      console.error("Error subscribing to process check config: ", err);
+      if (onError) onError(err);
+      try {
+        handleFirestoreError(err, OperationType.GET, `${PROCESS_CHECK_CONFIG_COLL}/${docId}`);
+      } catch {
+        // Error already logged with context inside handleFirestoreError
+      }
+    }
+  );
+}

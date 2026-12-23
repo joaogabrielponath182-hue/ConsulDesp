@@ -3,8 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo, useEffect } from 'react';
-import { Service, Expense, Client } from '../types';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import { Service, Expense, Client, ProcessCheckConfig } from '../types';
+import { saveProcessCheckConfig, subscribeProcessCheckConfig } from '../lib/db';
 import { getPlateVariants, plateMatchesSearch } from '../utils/plateMatcher';
 import { formatDateBR } from '../utils/dateFormatter';
 import {
@@ -27,6 +28,8 @@ interface ProcessCheckProps {
   expenses: Expense[];
   clients: Client[];
   onNavigate: (tab: string) => void;
+  dbUserId: string;
+  isCloudConnected: boolean;
 }
 
 type TrackedCategory = 'TAXA DETRAN' | 'VISTORIA' | 'PLACA' | 'ASS DIGITAL';
@@ -139,26 +142,76 @@ const calcDaysSince = (dateStr: string): number => {
   return Math.max(0, Math.round((today.getTime() - then.getTime()) / 86400000));
 };
 
-const loadConfig = (): StoredCheckConfig => {
+const loadConfig = (): { config: StoredCheckConfig; hasStoredLocal: boolean } => {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       return {
-        cutoffDate: typeof parsed.cutoffDate === 'string' ? parsed.cutoffDate : getMonthStartIso(),
-        taxaTolerance: typeof parsed.taxaTolerance === 'number' ? parsed.taxaTolerance : 10,
-        includePending: Boolean(parsed.includePending),
-        dismissedKeys: Array.isArray(parsed.dismissedKeys) ? parsed.dismissedKeys : []
+        hasStoredLocal: true,
+        config: {
+          cutoffDate: typeof parsed.cutoffDate === 'string' ? parsed.cutoffDate : getMonthStartIso(),
+          taxaTolerance: typeof parsed.taxaTolerance === 'number' ? parsed.taxaTolerance : 10,
+          includePending: Boolean(parsed.includePending),
+          dismissedKeys: Array.isArray(parsed.dismissedKeys) ? parsed.dismissedKeys : []
+        }
       };
     }
   } catch {
     // ignore
   }
   return {
-    cutoffDate: getMonthStartIso(),
-    taxaTolerance: 10,
-    includePending: false,
-    dismissedKeys: []
+    hasStoredLocal: false,
+    config: {
+      cutoffDate: getMonthStartIso(),
+      taxaTolerance: 10,
+      includePending: false,
+      dismissedKeys: []
+    }
+  };
+};
+
+const persistLocalConfig = (cfg: StoredCheckConfig) => {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
+  } catch {
+    // ignore
+  }
+};
+
+const UI_STORAGE_KEY = 'consuldesp_process_check_ui_v1';
+const VALID_VIEW_TABS: ViewTab[] = ['unpaid', 'unreceived', 'all', 'dismissed'];
+const VALID_CATEGORIES: Array<'ALL' | TrackedCategory> = ['ALL', 'TAXA DETRAN', 'VISTORIA', 'PLACA', 'ASS DIGITAL'];
+
+interface StoredUiState {
+  activeTab: ViewTab;
+  selectedCategory: 'ALL' | TrackedCategory;
+  search: string;
+  expandedKeys: Record<string, boolean>;
+}
+
+const loadUiState = (): StoredUiState => {
+  try {
+    const raw = localStorage.getItem(UI_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        activeTab: VALID_VIEW_TABS.includes(parsed.activeTab) ? parsed.activeTab : 'unpaid',
+        selectedCategory: VALID_CATEGORIES.includes(parsed.selectedCategory) ? parsed.selectedCategory : 'ALL',
+        search: typeof parsed.search === 'string' ? parsed.search : '',
+        expandedKeys: parsed.expandedKeys && typeof parsed.expandedKeys === 'object' && !Array.isArray(parsed.expandedKeys)
+          ? parsed.expandedKeys
+          : {}
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return {
+    activeTab: 'unpaid',
+    selectedCategory: 'ALL',
+    search: '',
+    expandedKeys: {}
   };
 };
 
@@ -166,32 +219,188 @@ export default function ProcessCheck({
   services,
   expenses,
   clients,
-  onNavigate
+  onNavigate,
+  dbUserId,
+  isCloudConnected
 }: ProcessCheckProps) {
-  const initial = useMemo(() => loadConfig(), []);
+  const initialLoad = useMemo(() => loadConfig(), []);
+  const initial = initialLoad.config;
+  const hasStoredLocalRef = useRef<boolean>(initialLoad.hasStoredLocal);
+  const initialUi = useMemo(() => loadUiState(), []);
+
   const [cutoffDate, setCutoffDate] = useState<string>(initial.cutoffDate);
   const [taxaTolerance, setTaxaTolerance] = useState<number>(initial.taxaTolerance);
   const [includePending, setIncludePending] = useState<boolean>(initial.includePending);
   const [dismissedKeys, setDismissedKeys] = useState<string[]>(initial.dismissedKeys);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<ViewTab>('unpaid');
-  const [selectedCategory, setSelectedCategory] = useState<'ALL' | TrackedCategory>('ALL');
-  const [search, setSearch] = useState('');
-  const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
+  const [activeTab, setActiveTab] = useState<ViewTab>(initialUi.activeTab);
+  const [selectedCategory, setSelectedCategory] = useState<'ALL' | TrackedCategory>(initialUi.selectedCategory);
+  const [search, setSearch] = useState(initialUi.search);
+  const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>(initialUi.expandedKeys);
 
   useEffect(() => {
     try {
-      const cfg: StoredCheckConfig = {
-        cutoffDate,
-        taxaTolerance,
-        includePending,
-        dismissedKeys
-      };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
+      const uiState: StoredUiState = { activeTab, selectedCategory, search, expandedKeys };
+      localStorage.setItem(UI_STORAGE_KEY, JSON.stringify(uiState));
     } catch {
       // ignore
     }
-  }, [cutoffDate, taxaTolerance, includePending, dismissedKeys]);
+  }, [activeTab, selectedCategory, search, expandedKeys]);
+
+  const configRef = useRef<StoredCheckConfig>(initial);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasPendingLocalSaveRef = useRef<boolean>(false);
+
+  const applyConfigState = useCallback((cfg: StoredCheckConfig) => {
+    configRef.current = cfg;
+    setCutoffDate(cfg.cutoffDate);
+    setTaxaTolerance(cfg.taxaTolerance);
+    setIncludePending(cfg.includePending);
+    setDismissedKeys(cfg.dismissedKeys);
+    persistLocalConfig(cfg);
+  }, []);
+
+  const flushCloudSave = useCallback((cfg: StoredCheckConfig) => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    if (!isCloudConnected) {
+      hasPendingLocalSaveRef.current = false;
+      return;
+    }
+    hasPendingLocalSaveRef.current = true;
+    saveProcessCheckConfig(dbUserId, cfg)
+      .then(() => {
+        hasPendingLocalSaveRef.current = false;
+        setSyncError(null);
+      })
+      .catch(() => {
+        hasPendingLocalSaveRef.current = false;
+        setSyncError('Não foi possível sincronizar a conferência com a nuvem agora. Seus dados continuam salvos localmente.');
+      });
+  }, [dbUserId, isCloudConnected]);
+
+  const scheduleCloudSave = useCallback((cfg: StoredCheckConfig) => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+    }
+    if (!isCloudConnected) return;
+    hasPendingLocalSaveRef.current = true;
+    saveTimerRef.current = setTimeout(() => {
+      saveTimerRef.current = null;
+      flushCloudSave(cfg);
+    }, 1000);
+  }, [flushCloudSave, isCloudConnected]);
+
+  const updateConfig = useCallback((next: StoredCheckConfig, immediate: boolean) => {
+    configRef.current = next;
+    setCutoffDate(next.cutoffDate);
+    setTaxaTolerance(next.taxaTolerance);
+    setIncludePending(next.includePending);
+    setDismissedKeys(next.dismissedKeys);
+    persistLocalConfig(next);
+    if (immediate) {
+      flushCloudSave(next);
+    } else {
+      scheduleCloudSave(next);
+    }
+  }, [flushCloudSave, scheduleCloudSave]);
+
+  // Flush any pending debounced save when leaving the tab
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+        if (isCloudConnected) {
+          saveProcessCheckConfig(dbUserId, configRef.current).catch(() => {
+            // logged inside db.ts
+          });
+        }
+      }
+    };
+  }, [dbUserId, isCloudConnected]);
+
+  // Realtime sync + zero-data-loss one-time migration from localStorage to Firestore
+  useEffect(() => {
+    if (!isCloudConnected) return;
+
+    const migratedKey = `consuldesp_process_check_migrated_v1_${dbUserId}`;
+
+    const unsubscribe = subscribeProcessCheckConfig(
+      dbUserId,
+      (cloudConfig: ProcessCheckConfig | null, hasPendingWrites: boolean) => {
+        if (hasPendingWrites) return;
+        setSyncError(null);
+
+        const hasMigrated = localStorage.getItem(migratedKey) === '1';
+        const localCfg = configRef.current;
+
+        // First time syncing when cloud document does not exist yet: upload local data as-is
+        if (!cloudConfig) {
+          if (hasStoredLocalRef.current) {
+            flushCloudSave(localCfg);
+          }
+          try {
+            localStorage.setItem(migratedKey, '1');
+          } catch {
+            // ignore
+          }
+          return;
+        }
+
+        const normalizedCloud: StoredCheckConfig = {
+          cutoffDate: cloudConfig.cutoffDate,
+          taxaTolerance: cloudConfig.taxaTolerance,
+          includePending: cloudConfig.includePending,
+          dismissedKeys: cloudConfig.dismissedKeys
+        };
+
+        // First time this browser connects to an existing cloud doc: safely UNION dismissedKeys
+        if (!hasMigrated) {
+          const mergedDismissed = Array.from(
+            new Set([...normalizedCloud.dismissedKeys, ...localCfg.dismissedKeys])
+          );
+          const hasLocalOnlyDismissed = mergedDismissed.length !== normalizedCloud.dismissedKeys.length;
+          const keepLocalFilters =
+            hasStoredLocalRef.current &&
+            localCfg.dismissedKeys.length > 0 &&
+            normalizedCloud.dismissedKeys.length === 0;
+
+          const merged: StoredCheckConfig = {
+            cutoffDate: keepLocalFilters ? localCfg.cutoffDate : normalizedCloud.cutoffDate,
+            taxaTolerance: keepLocalFilters ? localCfg.taxaTolerance : normalizedCloud.taxaTolerance,
+            includePending: keepLocalFilters ? localCfg.includePending : normalizedCloud.includePending,
+            dismissedKeys: mergedDismissed
+          };
+
+          applyConfigState(merged);
+          try {
+            localStorage.setItem(migratedKey, '1');
+          } catch {
+            // ignore
+          }
+
+          if (hasLocalOnlyDismissed || keepLocalFilters) {
+            flushCloudSave(merged);
+          }
+          return;
+        }
+
+        // Ongoing sync: don't overwrite a local edit that is still being saved
+        if (hasPendingLocalSaveRef.current) return;
+
+        applyConfigState(normalizedCloud);
+      },
+      () => {
+        setSyncError('Erro ao carregar dados de conferência da nuvem. Exibindo cópia local.');
+      }
+    );
+
+    return () => unsubscribe();
+  }, [dbUserId, isCloudConnected, applyConfigState, flushCloudSave]);
 
   const dismissedSet = useMemo(() => new Set(dismissedKeys), [dismissedKeys]);
 
@@ -410,7 +619,7 @@ export default function ProcessCheck({
     });
   }, [services, expenses, cutoffDate, taxaTolerance, includePending]);
 
-  // Split into categories for counters
+  // Split into categories for counters (respecting the selected category filter above)
   const stats = useMemo(() => {
     let unpaidCount = 0;
     let unpaidValue = 0;
@@ -419,6 +628,8 @@ export default function ProcessCheck({
     let dismissedCount = 0;
 
     allGroups.forEach(g => {
+      if (selectedCategory !== 'ALL' && g.category !== selectedCategory) return;
+
       if (dismissedSet.has(g.key)) {
         dismissedCount++;
         return;
@@ -433,7 +644,7 @@ export default function ProcessCheck({
     });
 
     return { unpaidCount, unpaidValue, unreceivedCount, unreceivedValue, dismissedCount };
-  }, [allGroups, dismissedSet]);
+  }, [allGroups, dismissedSet, selectedCategory]);
 
   // Filtered list based on tab, category, and search
   const visibleGroups = useMemo(() => {
@@ -466,7 +677,9 @@ export default function ProcessCheck({
   }, [allGroups, dismissedSet, activeTab, selectedCategory, search]);
 
   const toggleDismiss = (key: string) => {
-    setDismissedKeys(prev => (prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]));
+    const prev = configRef.current.dismissedKeys;
+    const nextDismissed = prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key];
+    updateConfig({ ...configRef.current, dismissedKeys: nextDismissed }, true);
   };
 
   const toggleExpand = (key: string) => {
@@ -474,7 +687,7 @@ export default function ProcessCheck({
   };
 
   const clearAllDismissed = () => {
-    setDismissedKeys([]);
+    updateConfig({ ...configRef.current, dismissedKeys: [] }, true);
   };
 
   const categoryBadgeStyle = (cat: TrackedCategory) => {
@@ -486,6 +699,19 @@ export default function ProcessCheck({
 
   return (
     <div className="space-y-6 animate-fadeIn">
+      {syncError && (
+        <div className="px-4 py-2.5 rounded-xl bg-rose-950/40 border border-rose-500/30 text-rose-300 text-xs font-semibold flex items-center justify-between gap-3">
+          <span>{syncError}</span>
+          <button
+            type="button"
+            onClick={() => setSyncError(null)}
+            className="text-[10px] uppercase font-bold underline cursor-pointer shrink-0"
+          >
+            Fechar
+          </button>
+        </div>
+      )}
+
       {/* Quick Actions */}
       <div className="flex flex-wrap justify-end gap-2">
         <button
@@ -624,13 +850,13 @@ export default function ProcessCheck({
               <input
                 type="date"
                 value={cutoffDate}
-                onChange={e => setCutoffDate(e.target.value)}
+                onChange={e => updateConfig({ ...configRef.current, cutoffDate: e.target.value }, false)}
                 className="flex-1 px-3 py-2 bg-[#0F1115] border border-slate-800 rounded-xl text-xs font-mono text-white focus:outline-none focus:border-emerald-500"
               />
               {cutoffDate && (
                 <button
                   type="button"
-                  onClick={() => setCutoffDate('')}
+                  onClick={() => updateConfig({ ...configRef.current, cutoffDate: '' }, true)}
                   className="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-slate-300 cursor-pointer"
                   title="Ver todo o histórico"
                 >
@@ -651,7 +877,7 @@ export default function ProcessCheck({
                 min={0}
                 step={1}
                 value={taxaTolerance}
-                onChange={e => setTaxaTolerance(Math.max(0, Number(e.target.value) || 0))}
+                onChange={e => updateConfig({ ...configRef.current, taxaTolerance: Math.max(0, Number(e.target.value) || 0) }, false)}
                 className="w-24 px-3 py-2 bg-[#0F1115] border border-slate-800 rounded-xl text-xs font-mono text-white focus:outline-none focus:border-emerald-500"
               />
             </div>
@@ -660,7 +886,7 @@ export default function ProcessCheck({
               <input
                 type="checkbox"
                 checked={includePending}
-                onChange={e => setIncludePending(e.target.checked)}
+                onChange={e => updateConfig({ ...configRef.current, includePending: e.target.checked }, true)}
                 className="accent-emerald-500 cursor-pointer"
               />
               Incluir entradas pendentes
@@ -704,7 +930,7 @@ export default function ProcessCheck({
               <button
                 key={preset.label}
                 type="button"
-                onClick={() => setCutoffDate(preset.date)}
+                onClick={() => updateConfig({ ...configRef.current, cutoffDate: preset.date }, true)}
                 className={`px-2.5 py-1 rounded-lg text-[10px] font-bold cursor-pointer border transition-colors ${
                   cutoffDate === preset.date
                     ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'

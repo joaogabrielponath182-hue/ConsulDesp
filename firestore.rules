@@ -33,5 +33,9 @@ service cloud.firestore {
     match /leads/{id} {
       allow read, write: if true;
     }
+
+    match /process_check_config/{id} {
+      allow read, write: if true;
+    }
   }
 }

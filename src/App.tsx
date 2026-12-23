@@ -1740,6 +1740,8 @@ export default function App() {
               expenses={filteredExpenses}
               clients={filteredClients}
               onNavigate={handleNavigate}
+              dbUserId={getDbUserId(currentSession?.username)}
+              isCloudConnected={isCloudConnected}
             />
           )}
           </ErrorBoundary>
