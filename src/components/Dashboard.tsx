@@ -222,14 +222,14 @@ function Dashboard({
       }
     });
     
-    // Fallback: If no registrations ever made, add the current year so select is never empty
-    if (yearsSet.size === 0) {
-      const currentYear = new Date().getFullYear().toString();
-      yearsSet.add(currentYear);
+    // Always include current year and selected year so the select always matches active state
+    yearsSet.add(new Date().getFullYear().toString());
+    if (selectedYear) {
+      yearsSet.add(selectedYear);
     }
     
     return Array.from(yearsSet).sort();
-  }, [services, expenses]);
+  }, [services, expenses, selectedYear]);
 
   const monthsOptions = [
     { value: '01', label: 'Janeiro' },
@@ -253,11 +253,11 @@ function Dashboard({
 
   // Filter items for selected Year-Month (strictly PAID services only, as per user requirement)
   const servicesThisMonth = React.useMemo(() => {
-    return services.filter(s => s.date.startsWith(currentYearMonth) && s.status === 'PAGO');
+    return services.filter(s => (s.date || '').startsWith(currentYearMonth) && s.status === 'PAGO');
   }, [services, currentYearMonth]);
 
   const expensesThisMonth = React.useMemo(() => {
-    return expenses.filter(e => e.date.startsWith(currentYearMonth));
+    return expenses.filter(e => (e.date || '').startsWith(currentYearMonth));
   }, [expenses, currentYearMonth]);
 
   // Build lookup map for subcategory categoryGroup ('SERVIÇOS' | 'PESSOAIS' | 'OUTROS')
@@ -400,7 +400,7 @@ function Dashboard({
 
   const pendingRevenuesThisMonth = React.useMemo(() => {
     return services
-      .filter(s => s.date.startsWith(currentYearMonth) && s.status === 'PENDENTE')
+      .filter(s => (s.date || '').startsWith(currentYearMonth) && s.status === 'PENDENTE')
       .reduce((acc, curr) => acc + curr.totalValue, 0);
   }, [services, currentYearMonth]);
 
@@ -699,8 +699,8 @@ function Dashboard({
 
   const chartData = React.useMemo(() => {
     return monthsList.map(month => {
-      const monthServices = services.filter(s => s.date.startsWith(month.key) && s.status === 'PAGO');
-      const monthExpenses = expenses.filter(e => e.date.startsWith(month.key));
+      const monthServices = services.filter(s => (s.date || '').startsWith(month.key) && s.status === 'PAGO');
+      const monthExpenses = expenses.filter(e => (e.date || '').startsWith(month.key));
       
       return {
         name: month.name,
@@ -723,8 +723,8 @@ function Dashboard({
   // Monthly stats for Lucro Livre (Serviços) vs Gastos Pessoais and Sobra
   const lucroPessoaisChartData = React.useMemo(() => {
     return monthsList.map(month => {
-      const monthServices = services.filter(s => s.date.startsWith(month.key) && s.status === 'PAGO');
-      const monthExpenses = expenses.filter(e => e.date.startsWith(month.key));
+      const monthServices = services.filter(s => (s.date || '').startsWith(month.key) && s.status === 'PAGO');
+      const monthExpenses = expenses.filter(e => (e.date || '').startsWith(month.key));
 
       let servicosRevenues = 0;
       monthServices.forEach(srv => {
@@ -791,7 +791,7 @@ function Dashboard({
   // Monthly stats for Comissão Dinho across all 12 months of selectedYear
   const dinhoChartData = React.useMemo(() => {
     return monthsList.map(month => {
-      const monthServices = services.filter(s => s.date.startsWith(month.key) && s.status === 'PAGO');
+      const monthServices = services.filter(s => (s.date || '').startsWith(month.key) && s.status === 'PAGO');
 
       let honorariosCount = 0;
       let honorariosTotal = 0;

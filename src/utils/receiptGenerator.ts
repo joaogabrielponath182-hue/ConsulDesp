@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { Service, Client } from '../types';
 import { getClientWithPhone } from './phoneFormatter';
+import { formatDateBR as formatDateBRBase, getLocalDateISO } from './dateFormatter';
 
 export interface PendingReportFilterInfo {
   clientName?: string;
@@ -26,13 +27,7 @@ const formatBRL = (val: number) => {
  */
 const formatDateBR = (dateStr?: string) => {
   if (!dateStr) return '--/--/----';
-  if (dateStr.includes('-')) {
-    const parts = dateStr.split('-');
-    if (parts.length === 3) {
-      return `${parts[2]}/${parts[1]}/${parts[0]}`;
-    }
-  }
-  return dateStr;
+  return formatDateBRBase(dateStr, '/');
 };
 
 /**
@@ -154,6 +149,11 @@ export function generateReceiptPDF(services: Service[], clients?: Client[]) {
   services.forEach((srv) => {
     const srvTotalValue = srv.items ? srv.items.reduce((sum, item) => sum + item.value, 0) : srv.totalValue || 0;
 
+    if (y + 16 > 275) {
+      doc.addPage();
+      y = 15;
+    }
+
     // Table Row background alternating or simple light bg
     doc.setFillColor(lightBg[0], lightBg[1], lightBg[2]);
     doc.rect(10, y, 190, 8, 'F');
@@ -163,12 +163,12 @@ export function generateReceiptPDF(services: Service[], clients?: Client[]) {
     doc.setTextColor(0, 0, 0);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9.5);
-    doc.text(srv.plate.toUpperCase(), 14, y + 5.5);
+    doc.text((srv.plate || '-').toUpperCase(), 14, y + 5.5);
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
-    doc.text(srv.paymentMethod, 75, y + 5.5);
-    doc.text(srv.status, 110, y + 5.5);
+    doc.text(srv.paymentMethod || '-', 75, y + 5.5);
+    doc.text(srv.status || '-', 110, y + 5.5);
 
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
@@ -179,6 +179,10 @@ export function generateReceiptPDF(services: Service[], clients?: Client[]) {
     // Print itemized subcategories
     if (srv.items && srv.items.length > 0) {
       srv.items.forEach((item) => {
+        if (y + 10 > 275) {
+          doc.addPage();
+          y = 15;
+        }
         // Draw indent indicator
         doc.setDrawColor(accentColor[0], accentColor[1], accentColor[2]);
         doc.line(18, y + 2, 18, y + 5);
@@ -187,7 +191,7 @@ export function generateReceiptPDF(services: Service[], clients?: Client[]) {
         doc.setTextColor(textColor[0], textColor[1], textColor[2]);
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(8.5);
-        doc.text(item.name.toUpperCase(), 23, y + 4.5);
+        doc.text((item.name || '').toUpperCase(), 23, y + 4.5);
 
         doc.setFont('courier', 'bold');
         doc.setFontSize(8.5);
@@ -201,6 +205,11 @@ export function generateReceiptPDF(services: Service[], clients?: Client[]) {
   });
 
   y += 4;
+
+  if (y + 60 > 280) {
+    doc.addPage();
+    y = 18;
+  }
 
   // 5. Grand Total Panel
   doc.setFillColor(primaryColor[0], primaryColor[1], primaryColor[2]);
@@ -338,7 +347,7 @@ export function generatePendingReportPDF(
     doc.setTextColor(0, 0, 0);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(11);
-    const fullTargetClient = getClientWithPhone(targetClientName, clientData?.phone || services.find(s => s.client.toLowerCase() === targetClientName.toLowerCase())?.phone, clients);
+    const fullTargetClient = getClientWithPhone(targetClientName, clientData?.phone || services.find(s => (s.client || '').toLowerCase() === targetClientName.toLowerCase())?.phone, clients);
     doc.text(fullTargetClient.toUpperCase(), 14, y + 11);
 
     doc.setFont('helvetica', 'normal');
@@ -395,23 +404,23 @@ export function generatePendingReportPDF(
 
   // Right side: Consolidated Totals Pill
   doc.setFillColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-  doc.rect(130, y + 3, 66, isSingleClient ? 20 : 14, 'F');
+  doc.rect(130, y + 2.5, 66, isSingleClient ? 20 : 16, 'F');
   
   doc.setTextColor(203, 213, 225);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
-  doc.text(`QTD. VEÍCULOS / SERVIÇOS: ${totalPlacas}`, 134, y + 8);
+  doc.text(`QTD. VEÍCULOS / SERVIÇOS: ${totalPlacas}`, 134, y + 7);
 
   doc.setTextColor(255, 255, 255);
-  doc.setFontSize(8);
-  doc.text('TOTAL PENDENTE:', 134, y + (isSingleClient ? 13 : 11));
+  doc.setFontSize(7.5);
+  doc.text('TOTAL PENDENTE:', 134, y + (isSingleClient ? 12.5 : 11.5));
 
   doc.setTextColor(110, 231, 183); // emerald-300
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
-  doc.text(formatBRL(totalValue), 193, y + (isSingleClient ? 19 : 12), { align: 'right' });
+  doc.text(formatBRL(totalValue), 193, y + (isSingleClient ? 19 : 16.5), { align: 'right' });
 
-  y += (isSingleClient ? 26 : 20) + 5;
+  y += (isSingleClient ? 26 : 21) + 5;
 
   // 3. Table Header
   const drawTableHeader = () => {
@@ -480,7 +489,7 @@ export function generatePendingReportPDF(
       doc.setFont('courier', 'bold');
       doc.setFontSize(8.5);
       doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.text(srv.plate.toUpperCase(), 85, y + 4.5);
+      doc.text((srv.plate || '-').toUpperCase(), 85, y + 4.5);
 
       // Description
       doc.setFont('helvetica', 'normal');
@@ -493,7 +502,7 @@ export function generatePendingReportPDF(
       doc.setFont('courier', 'bold');
       doc.setFontSize(8.5);
       doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.text(srv.plate.toUpperCase(), 36, y + 4.5);
+      doc.text((srv.plate || '-').toUpperCase(), 36, y + 4.5);
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7.5);
@@ -600,7 +609,7 @@ export function generatePendingReportPDF(
   const safeName = isSingleClient && targetClientName 
     ? targetClientName.toLowerCase().replace(/[^a-z0-9]/g, '_') 
     : 'geral';
-  const todayIso = today.toISOString().split('T')[0];
+  const todayIso = getLocalDateISO(today);
   const filename = `relatorio_pendencias_${safeName}_${todayIso}.pdf`;
   doc.save(filename);
 }

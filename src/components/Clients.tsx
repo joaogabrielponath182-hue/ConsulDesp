@@ -385,12 +385,12 @@ function Clients({
                     <td className="py-3.5 px-4 font-mono text-slate-350">
                       {client.cpf || <span className="text-slate-650 italic text-[10px]">Não informado</span>}
                     </td>
-                    <td className="py-3.5 px-4 font-mono text-slate-350 flex items-center gap-1.5">
+                    <td className="py-3.5 px-4 font-mono text-slate-350">
                       {client.phone ? (
-                        <>
-                          <Phone size={11} className="text-slate-500" />
-                          {client.phone}
-                        </>
+                        <div className="flex items-center gap-1.5">
+                          <Phone size={11} className="text-slate-500 shrink-0" />
+                          <span>{client.phone}</span>
+                        </div>
                       ) : (
                         <span className="text-slate-650 italic text-[10px]">Não informado</span>
                       )}

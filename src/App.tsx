@@ -18,6 +18,8 @@ import Reports from './components/Reports';
 import ReportsComparative from './components/ReportsComparative';
 import Clients from './components/Clients';
 import Operators from './components/Operators';
+import ConsulPDF from './components/ConsulPDF';
+import ProcessCheck from './components/ProcessCheck';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import SystemLogo from './components/SystemLogo';
 
@@ -94,6 +96,10 @@ export default function App() {
     subCategoriesRef.current = subCategories;
   }, [subCategories]);
   const [services, setServices] = useState<Service[]>([]);
+  const servicesRef = useRef<Service[]>([]);
+  useEffect(() => {
+    servicesRef.current = services;
+  }, [services]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [personalExpenses, setPersonalExpenses] = useState<PersonalExpense[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
@@ -475,7 +481,7 @@ export default function App() {
 
       // Alvo: exatamente 16:35
       if (hours === 16 && minutes === 35) {
-        const todayStr = now.toISOString().split('T')[0];
+        const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
         const lastBackupDate = localStorage.getItem('dep_last_auto_backup_date');
 
         if (lastBackupDate !== todayStr) {
@@ -561,11 +567,10 @@ export default function App() {
   const handleConfigureAutoBackup = async () => {
     const anyWindow = window as any;
     if (!anyWindow.showSaveFilePicker) {
-      alert("Seu navegador não possui suporte ao File System Access API para salvar arquivos silenciosamente. Mas não se preocupe: o ConsulDesp fará o download inteligente automático às 16:35 todos os dias!");
       const defaultName = 'consuldesp_backup_automatico.json';
       localStorage.setItem('dep_auto_backup_file_name', defaultName);
       setAutoBackupFileName(defaultName);
-      showBackupToast('info', 'Auto-Backup agendado por download às 16:35 ativado!');
+      showBackupToast('info', 'Seu navegador não suporta gravação silenciosa. O ConsulDesp fará o download automático às 16:35 todos os dias!');
       return;
     }
 
@@ -588,13 +593,14 @@ export default function App() {
         showBackupToast('success', `Auto-Backup diário ativado e pareado com: ${handle.name}`);
         
         // Executa uma gravação de teste imediata
-        const todayStr = new Date().toISOString().split('T')[0];
+        const now = new Date();
+        const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
         await runAutoBackupNow(todayStr);
       }
     } catch (err: any) {
       if (err.name !== 'AbortError') {
         console.error("Erro ao selecionar arquivo de auto backup:", err);
-        alert("Erro ao configurar arquivo de backup: " + err.message);
+        showBackupToast('error', `Erro ao configurar arquivo de backup: ${err.message || 'Tente novamente.'}`);
       }
     }
   };
@@ -711,8 +717,13 @@ export default function App() {
     const storedPersonalExpenses = localStorage.getItem('dep_personal_expenses');
     const storedClients = localStorage.getItem('dep_clients');
     
-    setSubCategories(storedSubs ? JSON.parse(storedSubs) : DEFAULT_SUBCATEGORIES);
-    setServices(storedServices ? JSON.parse(storedServices) : DEFAULT_SERVICES);
+    const nextSubs = cleanAndDeduplicateSubcategories(storedSubs ? JSON.parse(storedSubs) : DEFAULT_SUBCATEGORIES);
+    subCategoriesRef.current = nextSubs;
+    rawCloudSubCategoriesRef.current = nextSubs;
+    setSubCategories(nextSubs);
+    const nextServices = storedServices ? JSON.parse(storedServices) : DEFAULT_SERVICES;
+    servicesRef.current = nextServices;
+    setServices(nextServices);
     setExpenses(storedExpenses ? JSON.parse(storedExpenses) : DEFAULT_EXPENSES);
     setPersonalExpenses(storedPersonalExpenses ? JSON.parse(storedPersonalExpenses) : []);
     setClients(storedClients ? JSON.parse(storedClients) : []);
@@ -759,10 +770,10 @@ export default function App() {
       const subToRem = prev.find(sub => sub.id === id);
       let isFixed = false;
       if (subToRem) {
-        const name = subToRem.name.trim().toUpperCase();
+        const name = normalizeSubCategoryName(subToRem.name);
         const type = subToRem.type || 'RECEITA';
         if (type === 'RECEITA') {
-          isFixed = ['PLACA', 'HONORARIO', 'RET. CRLV-E', 'ATPV-E', 'HONORÁRIO', 'HONORARIOS', 'HONORÁRIOS'].includes(name);
+          isFixed = ['PLACA', 'HONORARIO', 'HONORARIO REVENDA', 'RET. CRLV-E', 'ATPV-E'].includes(name);
         } else if (type === 'GASTO') {
           isFixed = ['PLACA'].includes(name);
         }
@@ -802,7 +813,7 @@ export default function App() {
     const targetType = targetSub?.type || 'RECEITA';
     const targetNormName = targetSub ? normalizeSubCategoryName(targetSub.name) : normalizedName;
     const newCategoryGroup = categoryGroup !== undefined ? categoryGroup : (targetSub?.categoryGroup || 'SERVIÇOS');
-    const fixedNames = ['HONORÁRIO', 'HONORARIOS', 'HONORÁRIOS', 'HONORARIO', 'PLACA', 'RET. CRLV-E', 'ATPV-E'];
+    const fixedNames = ['HONORARIO', 'HONORARIO REVENDA', 'PLACA', 'RET. CRLV-E', 'ATPV-E'];
     const dbUserId = currentSession ? getDbUserId(currentSession.username) : 'joao.desp';
 
     const matchesTargetSub = (sub: SubCategory) =>
@@ -877,6 +888,7 @@ export default function App() {
     
     setServices(prev => {
       const updated = [service, ...prev];
+      servicesRef.current = updated;
       localStorage.setItem('dep_services', JSON.stringify(updated));
       return updated;
     });
@@ -894,6 +906,7 @@ export default function App() {
     const ids = Array.isArray(id) ? id : [id];
     setServices(prev => {
       const updated = prev.filter(srv => !ids.includes(srv.id));
+      servicesRef.current = updated;
       localStorage.setItem('dep_services', JSON.stringify(updated));
       return updated;
     });
@@ -918,50 +931,41 @@ export default function App() {
   }, []);
 
   const executeToggleServiceStatus = useCallback(async (id: string, customDate?: string) => {
-    let updatedService: Service | null = null;
-    setServices(prev => {
-      const updated = prev.map(srv => {
-        if (srv.id === id) {
-          const next = {
-            ...srv,
-            status: (srv.status === 'PAGO' ? 'PENDENTE' : 'PAGO') as 'PAGO' | 'PENDENTE',
-            ...(customDate ? { date: customDate } : {})
-          };
-          updatedService = next;
-          return next;
-        }
-        return srv;
-      });
-      localStorage.setItem('dep_services', JSON.stringify(updated));
-      return updated;
-    });
+    const existing = servicesRef.current.find(s => s.id === id);
+    if (!existing) return;
 
-    setTimeout(async () => {
-      if (currentSession && updatedService && isCloudConnected) {
-        try {
-          await saveService(getDbUserId(currentSession.username), updatedService);
-        } catch (err) {
-          console.error("Erro ao alterar status na nuvem:", err);
-        }
+    const updatedService: Service = {
+      ...existing,
+      status: (existing.status === 'PAGO' ? 'PENDENTE' : 'PAGO') as 'PAGO' | 'PENDENTE',
+      ...(customDate ? { date: customDate } : {})
+    };
+
+    const nextList = servicesRef.current.map(srv => (srv.id === id ? updatedService : srv));
+    servicesRef.current = nextList;
+    setServices(nextList);
+    localStorage.setItem('dep_services', JSON.stringify(nextList));
+
+    if (currentSession && isCloudConnected) {
+      try {
+        await saveService(getDbUserId(currentSession.username), updatedService);
+      } catch (err) {
+        console.error("Erro ao alterar status na nuvem:", err);
       }
-    }, 50);
+    }
   }, [currentSession, isCloudConnected]);
 
   const handleToggleServiceStatus = useCallback(async (id: string) => {
-    setServices(prev => {
-      const srv = prev.find(s => s.id === id);
-      if (!srv) return prev;
+    const srv = servicesRef.current.find(s => s.id === id);
+    if (!srv) return;
 
-      if (srv.status === 'PENDENTE') {
-        // Pergunta a data de pagamento
-        setPendingStatusToggleId(id);
-        setTogglePaymentDate(getLocalDateString());
-      } else {
-        // Reverte para pendente sem precisar perguntar data
-        executeToggleServiceStatus(id, srv.date);
-      }
-      return prev;
-    });
+    if (srv.status === 'PENDENTE') {
+      // Pergunta a data de pagamento
+      setPendingStatusToggleId(id);
+      setTogglePaymentDate(getLocalDateString());
+    } else {
+      // Reverte para pendente sem precisar perguntar data
+      await executeToggleServiceStatus(id, srv.date);
+    }
   }, [getLocalDateString, executeToggleServiceStatus]);
 
   const handleAddExpense = useCallback(async (description: string, category: ExpenseCategory, value: number, date: string, plate?: string, paymentMethod?: 'DINHEIRO' | 'PIX', items?: any[], id?: string) => {
@@ -992,22 +996,15 @@ export default function App() {
   }, [currentSession, isCloudConnected]);
 
   const handleEditService = useCallback(async (updatedService: Service) => {
-    let mergedService = updatedService;
-    setServices(prev => {
-      const existingSrv = prev.find(s => s.id === updatedService.id);
-      mergedService = existingSrv 
-        ? { ...existingSrv, ...updatedService }
-        : updatedService;
+    const existingSrv = servicesRef.current.find(s => s.id === updatedService.id);
+    const mergedService: Service = existingSrv
+      ? { ...existingSrv, ...updatedService }
+      : updatedService;
 
-      const updated = prev.map(s => {
-        if (s.id === updatedService.id) {
-          return mergedService;
-        }
-        return s;
-      });
-      localStorage.setItem('dep_services', JSON.stringify(updated));
-      return updated;
-    });
+    const updated = servicesRef.current.map(s => (s.id === updatedService.id ? mergedService : s));
+    servicesRef.current = updated;
+    setServices(updated);
+    localStorage.setItem('dep_services', JSON.stringify(updated));
 
     if (currentSession && isCloudConnected) {
       try {
@@ -1220,13 +1217,21 @@ export default function App() {
     internalUsers?: InternalUser[];
     personalExpenses?: PersonalExpense[];
   }) => {
+    const cleanedImportedSubs = cleanAndDeduplicateSubcategories(
+      parsedData.subCategories || [],
+      currentSession ? getDbUserId(currentSession.username) : undefined
+    );
+    servicesRef.current = parsedData.services || [];
+    subCategoriesRef.current = cleanedImportedSubs;
+    rawCloudSubCategoriesRef.current = cleanedImportedSubs;
+
     setServices(parsedData.services);
     setExpenses(parsedData.expenses);
-    setSubCategories(parsedData.subCategories);
+    setSubCategories(cleanedImportedSubs);
 
     localStorage.setItem('dep_services', JSON.stringify(parsedData.services));
     localStorage.setItem('dep_expenses', JSON.stringify(parsedData.expenses));
-    localStorage.setItem('dep_subcategories', JSON.stringify(parsedData.subCategories));
+    localStorage.setItem('dep_subcategories', JSON.stringify(cleanedImportedSubs));
 
     if (parsedData.clients) {
       setClients(parsedData.clients);
@@ -1275,8 +1280,8 @@ export default function App() {
   // Switch tab and close drawer helper
   const handleNavigate = useCallback((tab: string, initialStatus?: string) => {
     let targetTab = tab;
-    // Restrict operators management tab for non-admin operators
-    if (!currentSession?.isAdmin && targetTab === 'operators') {
+    // Restrict admin-only tabs for non-admin operators
+    if (!currentSession?.isAdmin && (targetTab === 'operators' || targetTab === 'consulpdf')) {
       targetTab = 'reports-general';
     }
     setCurrentTab(targetTab);
@@ -1309,7 +1314,7 @@ export default function App() {
 
   // Safety redirect: ensure non-admin operator cannot access restricted tabs
   useEffect(() => {
-    if (currentSession && !currentSession.isAdmin && currentTab === 'operators') {
+    if (currentSession && !currentSession.isAdmin && (currentTab === 'operators' || currentTab === 'consulpdf')) {
       setCurrentTab('reports-general');
     }
   }, [currentSession, currentTab]);
@@ -1469,7 +1474,9 @@ export default function App() {
                  currentTab === 'reports-services' ? (currentSession?.isAdmin ? 'Relatório de Serviços' : 'Relatório de Entrada') :
                  currentTab === 'reports-expenses' ? 'Relatório de Saídas' :
                  currentTab === 'reports-pending' ? 'Relatório de Pendências' :
+                 currentTab === 'reports-check' ? 'Relatório de Conferência' :
                  currentTab === 'reports-comparative' ? 'Relatório Comparativo' :
+                 currentTab === 'consulpdf' ? 'ConsulPDF' :
                  currentTab.toUpperCase()}
               </span>
             </div>
@@ -1517,6 +1524,7 @@ export default function App() {
 
         {/* Scrollable primary router layout view */}
         <main className="flex-1 overflow-y-auto px-4 py-8 sm:px-6 md:px-8 max-w-7xl mx-auto w-full">
+          <ErrorBoundary key={currentTab} fallbackTitle="Ocorreu um erro ao carregar este módulo">
 
           {/* Keep Dashboard mounted in DOM with hidden class to preserve all memoized charts and eliminate transition lag */}
           <div className={currentTab === 'dashboard' ? '' : 'hidden'}>
@@ -1540,6 +1548,7 @@ export default function App() {
                     {currentTab === 'reports-services' && 'Relatório de Serviços Lançados'}
                     {currentTab === 'reports-expenses' && 'Relatório de Saídas / Despesas'}
                     {currentTab === 'reports-pending' && 'Relatório de Pendências / Contas a Receber'}
+                    {currentTab === 'reports-check' && 'Relatório de Conferência'}
                     {currentTab === 'reports-comparative' && 'Relatório Comparativo de Períodos'}
                   </h1>
                   <p className="text-slate-400 text-xs mt-0.5">
@@ -1547,6 +1556,7 @@ export default function App() {
                     {currentTab === 'reports-services' && 'Visualize o arquivo completo dos serviços prestados e das subtaxas.'}
                     {currentTab === 'reports-expenses' && 'Acompanhe as saídas detalhadas de gastos e despesas.'}
                     {currentTab === 'reports-pending' && 'Acompanhe a lista completa de lançamentos e serviços com faturas pendentes.'}
+                    {currentTab === 'reports-check' && 'Acompanhamento direto por placa para Taxa Detran, Vistoria, Placa e Ass. Digital — confira o que recebeu sem pagar e o que pagou sem receber.'}
                     {currentTab === 'reports-comparative' && 'Compare o faturamento, as saídas e os quantitativos entre dois períodos distintos.'}
                   </p>
                 </div>
@@ -1593,6 +1603,16 @@ export default function App() {
                   }`}
                 >
                   Relatório de Pendências
+                </button>
+                <button
+                  onClick={() => handleNavigate('reports-check')}
+                  className={`flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs font-bold tracking-wide transition-all cursor-pointer ${
+                    currentTab === 'reports-check'
+                      ? 'bg-emerald-600 text-white shadow-md'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800/40'
+                  }`}
+                >
+                  Relatório de Conferência
                 </button>
                 <button
                   onClick={() => handleNavigate('reports-comparative')}
@@ -1711,6 +1731,18 @@ export default function App() {
               onDeleteOperator={handleDeleteOperator}
             />
           )}
+
+          {currentTab === 'consulpdf' && currentSession?.isAdmin && <ConsulPDF />}
+
+          {currentTab === 'reports-check' && (
+            <ProcessCheck
+              services={filteredServices}
+              expenses={filteredExpenses}
+              clients={filteredClients}
+              onNavigate={handleNavigate}
+            />
+          )}
+          </ErrorBoundary>
         </main>
       </div>
 

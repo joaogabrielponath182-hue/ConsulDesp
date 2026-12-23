@@ -117,7 +117,7 @@ function Operators({
       setFormError('Informe o login/usuário de acesso.');
       return;
     }
-    if (cleanUsername === 'joao.desp' && !editingOperator) {
+    if (cleanUsername === 'joao.desp') {
       setFormError('O usuário "joao.desp" é reservado para o administrador nativo.');
       return;
     }

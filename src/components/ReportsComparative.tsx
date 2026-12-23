@@ -167,7 +167,8 @@ function ReportsComparative({ services, expenses, subCategories, currentSession 
       .filter(s => (s.categoryGroup || 'SERVIÇOS') === 'SERVIÇOS' && (s.type || 'RECEITA') === 'GASTO')
       .forEach(s => set.add(s.name.toUpperCase().trim()));
     expenses.forEach(exp => {
-      const name = exp.category.toUpperCase().trim();
+      const name = (exp.category || '').toUpperCase().trim();
+      if (!name) return;
       if ((subCategoryGroupMap[`${name}_GASTO`] || subCategoryGroupMap[name] || 'SERVIÇOS') === 'SERVIÇOS') {
         set.add(name);
       }
@@ -181,7 +182,8 @@ function ReportsComparative({ services, expenses, subCategories, currentSession 
       .filter(s => (s.categoryGroup || 'SERVIÇOS') === 'PESSOAIS' && (s.type || 'RECEITA') === 'GASTO')
       .forEach(s => set.add(s.name.toUpperCase().trim()));
     expenses.forEach(exp => {
-      const name = exp.category.toUpperCase().trim();
+      const name = (exp.category || '').toUpperCase().trim();
+      if (!name) return;
       if ((subCategoryGroupMap[`${name}_GASTO`] || subCategoryGroupMap[name] || 'SERVIÇOS') === 'PESSOAIS') {
         set.add(name);
       }
@@ -211,7 +213,8 @@ function ReportsComparative({ services, expenses, subCategories, currentSession 
       .filter(s => (s.categoryGroup || 'SERVIÇOS') === 'OUTROS' && (s.type || 'RECEITA') === 'GASTO')
       .forEach(s => set.add(s.name.toUpperCase().trim()));
     expenses.forEach(exp => {
-      const name = exp.category.toUpperCase().trim();
+      const name = (exp.category || '').toUpperCase().trim();
+      if (!name) return;
       if ((subCategoryGroupMap[`${name}_GASTO`] || subCategoryGroupMap[name] || 'SERVIÇOS') === 'OUTROS') {
         set.add(name);
       }

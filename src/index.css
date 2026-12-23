@@ -87,6 +87,7 @@ html.light,
 .light .bg-slate-900\/80,
 .light .bg-slate-900\/95,
 .light .bg-\[\#0F1115\]\/50,
+.light .bg-\[\#0F1115\]\/70,
 .light .bg-\[\#161B22\]\/95,
 .light .bg-\[\#161B22\]\/70,
 .light .bg-slate-950\/20,
@@ -141,6 +142,7 @@ html.light,
 .light .bg-emerald-950\/80,
 .light .bg-emerald-950,
 .light .bg-emerald-500\/10,
+.light .bg-emerald-500\/15,
 .light .bg-emerald-500\/20,
 .light .bg-emerald-600\/10 {
   background-color: #ECFDF5 !important;
@@ -166,6 +168,7 @@ html.light,
 .light .bg-indigo-950\/80,
 .light .bg-indigo-950,
 .light .bg-indigo-500\/10,
+.light .bg-indigo-500\/15,
 .light .bg-indigo-600\/10 {
   background-color: #EEF2FF !important;
   border-color: #C7D2FE !important;
@@ -175,7 +178,9 @@ html.light,
 .light .bg-purple-950\/15,
 .light .bg-purple-950\/40,
 .light .bg-purple-950\/80,
-.light .bg-purple-950 {
+.light .bg-purple-950,
+.light .bg-purple-500\/10,
+.light .bg-purple-500\/15 {
   background-color: #FAF5FF !important;
   border-color: #E9D5FF !important;
   color: #6B21A8 !important;
@@ -185,9 +190,11 @@ html.light,
 .light .bg-amber-950\/20,
 .light .bg-amber-950\/30,
 .light .bg-amber-950\/40,
+.light .bg-amber-950\/60,
 .light .bg-amber-950\/80,
 .light .bg-amber-950,
-.light .bg-amber-500\/10 {
+.light .bg-amber-500\/10,
+.light .bg-amber-500\/15 {
   background-color: #FFFBEB !important;
   border-color: #FDE68A !important;
   color: #92400E !important;
@@ -211,7 +218,8 @@ html.light,
 .light .bg-sky-950\/40,
 .light .bg-sky-950\/80,
 .light .bg-sky-950,
-.light .bg-sky-500\/10 {
+.light .bg-sky-500\/10,
+.light .bg-sky-500\/15 {
   background-color: #F0F9FF !important;
   border-color: #BAE6FD !important;
   color: #0369A1 !important;
@@ -233,9 +241,11 @@ html.light,
 .light .bg-rose-950\/20,
 .light .bg-rose-950\/30,
 .light .bg-rose-950\/40,
+.light .bg-rose-950\/60,
 .light .bg-rose-950\/80,
 .light .bg-rose-950,
 .light .bg-rose-500\/10,
+.light .bg-rose-500\/15,
 .light .bg-rose-600\/10 {
   background-color: #FFF1F2 !important;
   border-color: #FECDD3 !important;

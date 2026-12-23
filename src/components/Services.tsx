@@ -5,6 +5,7 @@
 
 import React, { useState } from 'react';
 import { Service, SubCategory, ServiceItem, PaymentMethod, PaymentStatus, Client } from '../types';
+import { getLocalDateISO } from '../utils/dateFormatter';
 import { 
   Plus, 
   Trash2, 
@@ -440,10 +441,7 @@ function Services({
   const [description, setDescription] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('DINHEIRO');
   const [status, setStatus] = useState<PaymentStatus>('PAGO');
-  const [date, setDate] = useState(() => {
-    const today = new Date();
-    return today.toISOString().split('T')[0];
-  });
+  const [date, setDate] = useState(() => getLocalDateISO());
 
   // Current subcategory item state (for building items array)
   const [currentSubId, setCurrentSubId] = useState<string>('');
@@ -792,8 +790,7 @@ function Services({
     setAddedVehicles([]);
     setRemovedVehicleIds([]);
     setErrorMsg('');
-    const today = new Date();
-    setDate(today.toISOString().split('T')[0]);
+    setDate(getLocalDateISO());
   };
 
   // Form Submission
@@ -1012,8 +1009,7 @@ function Services({
     setRemovedVehicleIds([]);
     setErrorMsg('');
     setActiveVehicleId('');
-    const today = new Date();
-    setDate(today.toISOString().split('T')[0]);
+    setDate(getLocalDateISO());
 
     if (onCloseNewServiceModal) {
       onCloseNewServiceModal();

@@ -5,6 +5,7 @@
 
 import React, { useState } from 'react';
 import { Expense, ExpenseCategory, SubCategory, ExpenseItem, PaymentMethod } from '../types';
+import { getLocalDateISO } from '../utils/dateFormatter';
 import { 
   Trash2, 
   Plus, 
@@ -543,10 +544,7 @@ function Expenses({
   const [plate, setPlate] = useState('');
   const [val, setVal] = useState<number | ''>('');
   const [paymentMethod, setPaymentMethod] = useState<'DINHEIRO' | 'PIX'>('PIX');
-  const [date, setDate] = useState(() => {
-    const today = new Date();
-    return today.toISOString().split('T')[0];
-  });
+  const [date, setDate] = useState(() => getLocalDateISO());
   const [errorMsg, setErrorMsg] = useState('');
 
   // Multi plate item addition state
@@ -660,8 +658,7 @@ function Expenses({
     setPaymentMethod('PIX');
     setErrorMsg('');
     setItemError('');
-    const today = new Date();
-    setDate(today.toISOString().split('T')[0]);
+    setDate(getLocalDateISO());
   };
 
   const handleCreate = (e: React.FormEvent) => {
@@ -689,14 +686,8 @@ function Expenses({
       finalValue = finalItems.reduce((acc, curr) => acc + curr.value, 0);
     } else {
       if (val === '' || Number(val) <= 0) {
-        // user might have filled plate/val but forgot to click Nova Placa. Let's make it easy:
-        if (val !== '' && Number(val) > 0) {
-          finalValue = Number(val);
-          finalPlate = plate.trim().toUpperCase() || 'NINFO';
-        } else {
-          setErrorMsg('Por favor, informe um valor de despesa maior que zero ou adicione placas.');
-          return;
-        }
+        setErrorMsg('Por favor, informe um valor de despesa maior que zero ou adicione placas.');
+        return;
       } else {
         finalValue = Number(val);
         finalPlate = plate.trim().toUpperCase() || 'NINFO';
@@ -730,8 +721,7 @@ function Expenses({
     setPlate('');
     setExpenseItems([]);
     setPaymentMethod('PIX');
-    const today = new Date();
-    setDate(today.toISOString().split('T')[0]);
+    setDate(getLocalDateISO());
   };
 
   const handleCreateCategory = () => {
@@ -812,7 +802,7 @@ function Expenses({
         const matchesCategory = 
           selectedCategories.includes('all') ||
           (!selectedCategories.includes('none') &&
-            selectedCategories.some(sel => sel.toUpperCase() === exp.category.toUpperCase()));
+            selectedCategories.some(sel => sel.toUpperCase() === (exp.category || '').toUpperCase()));
         if (!matchesCategory) return false;
 
         // 3. Payment Method

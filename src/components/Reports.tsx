@@ -557,7 +557,8 @@ function Reports({ services, expenses, subCategories, clients, onRefreshCloud, i
 
     // also append any dynamic categories from actual expenses
     expenses.forEach(exp => {
-      const upper = exp.category.toUpperCase();
+      const upper = (exp.category || '').toUpperCase();
+      if (!upper) return;
       if (!list.some(l => l.name === upper)) {
         const matchedSub = subCategories.find(s => s.name.toUpperCase() === upper && (s.type || 'RECEITA') === 'GASTO');
         list.push({
@@ -695,7 +696,7 @@ function Reports({ services, expenses, subCategories, clients, onRefreshCloud, i
 
         // 3. Expense Category
         if (!hasAll) {
-          const upper = e.category.toUpperCase().trim();
+          const upper = (e.category || '').toUpperCase().trim();
           const matchedSub = subCategories.find(s => s.name.toUpperCase().trim() === upper || s.id === e.category);
           const isSelected = selectedExpenseCategories.includes(upper) || (matchedSub && (selectedExpenseCategories.includes(matchedSub.id) || selectedExpenseCategories.includes(matchedSub.name.toUpperCase().trim())));
           if (!isSelected) return false;

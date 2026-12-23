@@ -5,6 +5,7 @@
 
 import React, { useState } from 'react';
 import { SubCategory, CategoryGroup } from '../types';
+import { normalizeSubCategoryName } from '../lib/db';
 import { Trash2, Plus, Info, RefreshCw, ClipboardList, Pencil, Check, X, AlertTriangle } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -74,10 +75,10 @@ function SubCategories({
       return;
     }
 
-    const cleanName = newSubName.trim().toUpperCase();
+    const cleanName = normalizeSubCategoryName(newSubName);
 
-    // Check if duplicate existence within same type
-    if (subCategories.some(sub => sub.name.toUpperCase() === cleanName && (sub.type || 'RECEITA') === newSubType)) {
+    // Check if duplicate existence within same type (including normalized variants like HONORÁRIO/HONORARIO, PLACA/PLACAS)
+    if (subCategories.some(sub => normalizeSubCategoryName(sub.name) === cleanName && (sub.type || 'RECEITA') === newSubType)) {
       setErrorMsg(`Essa subcategoria já está cadastrada como ${newSubType === 'RECEITA' ? 'Receita' : 'Gasto'}.`);
       return;
     }
@@ -110,14 +111,14 @@ function SubCategories({
       return;
     }
 
-    const cleanName = editingName.trim().toUpperCase();
+    const cleanName = normalizeSubCategoryName(editingName);
     const currentSub = subCategories.find(s => s.id === id);
 
     if (currentSub) {
       const type = currentSub.type || 'RECEITA';
-      // Only check duplicate name if name was changed
-      if (cleanName !== currentSub.name.trim().toUpperCase()) {
-        if (subCategories.some(sub => sub.id !== id && sub.name.trim().toUpperCase() === cleanName && (sub.type || 'RECEITA') === type)) {
+      // Only check duplicate name if normalized name was changed
+      if (cleanName !== normalizeSubCategoryName(currentSub.name)) {
+        if (subCategories.some(sub => sub.id !== id && normalizeSubCategoryName(sub.name) === cleanName && (sub.type || 'RECEITA') === type)) {
           setEditErrorMsg(`Já existe outra subcategoria com este nome para o tipo ${type === 'RECEITA' ? 'Receita' : 'Gasto'}.`);
           return;
         }

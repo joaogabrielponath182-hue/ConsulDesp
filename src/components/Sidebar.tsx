@@ -25,12 +25,14 @@ import {
   HelpCircle,
   Database,
   RefreshCw,
-  MessageSquare
+  MessageSquare,
+  Files
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { User } from 'firebase/auth';
 import { Service, Expense, SubCategory, UserSession, Client, InternalUser, PersonalExpense, Lead } from '../types';
 import { getFirestoreUsageMetrics, UsageMetrics } from '../lib/db';
+import { getLocalDateISO } from '../utils/dateFormatter';
 
 
 interface SidebarProps {
@@ -87,6 +89,12 @@ function Sidebar({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [isReportsExpanded, setIsReportsExpanded] = useState(currentTab.startsWith('reports'));
+  const [backupNotice, setBackupNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const showBackupNotice = (type: 'success' | 'error', text: string) => {
+    setBackupNotice({ type, text });
+    setTimeout(() => setBackupNotice(null), 5000);
+  };
 
   useEffect(() => {
     if (currentTab.startsWith('reports')) {
@@ -111,12 +119,14 @@ function Sidebar({
         { id: 'reports-services', name: 'Relatório de Serviços' },
         { id: 'reports-expenses', name: 'Relatório de Saídas' },
         { id: 'reports-pending', name: 'Relatório de Pendências' },
+        { id: 'reports-check', name: 'Relatório de Conferência' },
         { id: 'reports-comparative', name: 'Relatório Comparativo' }
       ]
     },
     { id: 'subcategories', name: 'Subcategorias', icon: Layers },
     { id: 'clients', name: 'Cadastro de Clientes', icon: Users },
-    { id: 'operators', name: 'Operadores', icon: UserCheck }
+    { id: 'operators', name: 'Operadores', icon: UserCheck },
+    { id: 'consulpdf', name: 'ConsulPDF (Provisório)', icon: Files }
   ] : [
     { id: 'dashboard', name: 'Painel Geral', icon: LayoutDashboard },
     { id: 'services', name: 'Serviços', icon: FileCheck },
@@ -130,6 +140,7 @@ function Sidebar({
         { id: 'reports-services', name: 'Relatório de Entrada' },
         { id: 'reports-expenses', name: 'Relatório de Saídas' },
         { id: 'reports-pending', name: 'Relatório de Pendências' },
+        { id: 'reports-check', name: 'Relatório de Conferência' },
         { id: 'reports-comparative', name: 'Relatório Comparativo' }
       ]
     }
@@ -147,7 +158,7 @@ function Sidebar({
     }, null, 2);
     const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
     
-    const exportFileDefaultName = `gestao_financeira_despachante_backup_${new Date().toISOString().split('T')[0]}.json`;
+    const exportFileDefaultName = `gestao_financeira_despachante_backup_${getLocalDateISO()}.json`;
     
     const linkElement = document.createElement('a');
     linkElement.setAttribute('href', dataUri);
@@ -173,15 +184,16 @@ function Sidebar({
             internalUsers: parsed.internalUsers || [],
             personalExpenses: parsed.personalExpenses || []
           });
-          alert('Backup importado com sucesso!');
+          showBackupNotice('success', 'Backup importado com sucesso!');
         } else {
-          alert('Arquivo de backup inválido.');
+          showBackupNotice('error', 'Arquivo de backup inválido.');
         }
       } catch (err) {
-        alert('Erro ao processar arquivo de backup JSON.');
+        showBackupNotice('error', 'Erro ao processar arquivo de backup JSON.');
       }
     };
     fileReader.readAsText(files[0]);
+    e.target.value = '';
   };
 
   return (
@@ -303,6 +315,16 @@ function Sidebar({
               Importar
             </button>
           </div>
+
+          {backupNotice && (
+            <div className={`mx-1 px-2.5 py-2 rounded-lg text-[10px] font-bold border ${
+              backupNotice.type === 'success'
+                ? 'bg-emerald-950/40 text-emerald-300 border-emerald-500/30'
+                : 'bg-rose-950/40 text-rose-300 border-rose-500/30'
+            }`}>
+              {backupNotice.text}
+            </div>
+          )}
 
           {/* Auto-Backup Panel widget */}
           <div className="bg-[#0F1115] border border-slate-850 rounded-xl p-2.5 mt-2 space-y-2 select-none mx-1">

@@ -7,5 +7,6 @@
   "storageBucket": "consuldesp-financeiro.firebasestorage.app",
   "messagingSenderId": "732461409128",
   "measurementId": "",
-  "oAuthClientId": "732461409128-8okm1f16g7oihgihbfb0tl6205md2fqg.apps.googleusercontent.com"
+  "oAuthClientId": "732461409128-8okm1f16g7oihgihbfb0tl6205md2fqg.apps.googleusercontent.com",
+  "recaptchaSiteKey": ""
 }
